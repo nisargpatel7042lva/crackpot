@@ -1,0 +1,27 @@
+[package]
+name = "vault_heist"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "vault_heist"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build"]
+anchor-debug = []
+custom-heap = []
+custom-panic = []
+
+[dependencies]
+anchor-lang = "=1.1.2"
+# 0.18.x is the line the public devnet rollups accept (0.20 is validator-2.0-only).
+ephemeral-rollups-sdk = { version = "0.18", features = ["anchor", "vrf", "access-control", "crank"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

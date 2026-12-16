@@ -1,0 +1,2232 @@
+{
+  "address": "CHsJB2rZ9jg6cRxvgNusj4oRJVW2FDNJtEjfmDEf6i8",
+  "metadata": {
+    "name": "vault_heist",
+    "version": "0.1.0",
+    "spec": "0.1.0"
+  },
+  "instructions": [
+    {
+      "name": "abort_vault",
+      "docs": [
+        "ER. Calls off a vault that has not opened. The creator any time; anyone once the VRF has",
+        "been silent for SETUP_TIMEOUT_SECS (see `expire_vault`)."
+      ],
+      "discriminator": [
+        13,
+        175,
+        202,
+        161,
+        15,
+        16,
+        239,
+        227
+      ],
+      "accounts": [
+        {
+          "name": "creator",
+          "signer": true,
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "callback_secret",
+      "docs": [
+        "VRF callback. Writes the code into the private Secret and starts the clock."
+      ],
+      "discriminator": [
+        145,
+        36,
+        223,
+        166,
+        110,
+        37,
+        33,
+        208
+      ],
+      "accounts": [
+        {
+          "name": "vrf_program_identity",
+          "signer": true,
+          "address": "D1KA9Fo9Dm4WfTW92F91aC4qpnvkxEDCG1HJvtnDPchs"
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "relations": [
+            "secret"
+          ]
+        },
+        {
+          "name": "secret",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "randomness",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "close_seat",
+      "docs": [
+        "Base. Gives back a seat that never joined a vault's roster (it was never delegated, or it",
+        "was pulled out with `exit_seat`). Registered seats are refunded by `settle_vault` instead."
+      ],
+      "discriminator": [
+        51,
+        77,
+        100,
+        197,
+        42,
+        185,
+        7,
+        225
+      ],
+      "accounts": [
+        {
+          "name": "player",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "seat"
+          ]
+        },
+        {
+          "name": "seat",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "create_vault",
+      "docs": [
+        "Base. Stakes the seed into a new vault and creates its (empty) secret. Both accounts are",
+        "pre-funded with the rent of the ER-local permission each will get after delegation."
+      ],
+      "discriminator": [
+        29,
+        237,
+        247,
+        208,
+        193,
+        82,
+        54,
+        135
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "authority"
+              },
+              {
+                "kind": "arg",
+                "path": "vault_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "secret",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  99,
+                  114,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vault"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "vault_id",
+          "type": "u64"
+        },
+        {
+          "name": "p",
+          "type": {
+            "defined": {
+              "name": "VaultParams"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "delegate_seat",
+      "docs": [
+        "Base. Hands a seat to the TEE validator (pinned via remaining_accounts[0])."
+      ],
+      "discriminator": [
+        53,
+        85,
+        50,
+        81,
+        161,
+        68,
+        71,
+        212
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "vault"
+        },
+        {
+          "name": "buffer_seat",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  117,
+                  102,
+                  102,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "seat"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                2,
+                228,
+                117,
+                238,
+                189,
+                160,
+                52,
+                17,
+                16,
+                131,
+                58,
+                137,
+                125,
+                78,
+                55,
+                40,
+                251,
+                132,
+                49,
+                83,
+                237,
+                255,
+                15,
+                36,
+                190,
+                81,
+                62,
+                250,
+                188,
+                243,
+                92,
+                69
+              ]
+            }
+          }
+        },
+        {
+          "name": "delegation_record_seat",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "seat"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegation_program"
+            }
+          }
+        },
+        {
+          "name": "delegation_metadata_seat",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  45,
+                  109,
+                  101,
+                  116,
+                  97,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "seat"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegation_program"
+            }
+          }
+        },
+        {
+          "name": "seat",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vault"
+              },
+              {
+                "kind": "account",
+                "path": "payer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner_program",
+          "address": "CHsJB2rZ9jg6cRxvgNusj4oRJVW2FDNJtEjfmDEf6i8"
+        },
+        {
+          "name": "delegation_program",
+          "address": "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "delegate_vault",
+      "docs": [
+        "Base. Hands the vault and its secret to the TEE validator (pinned via remaining_accounts[0])."
+      ],
+      "discriminator": [
+        166,
+        89,
+        17,
+        247,
+        90,
+        45,
+        115,
+        224
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "buffer_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  117,
+                  102,
+                  102,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vault"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                2,
+                228,
+                117,
+                238,
+                189,
+                160,
+                52,
+                17,
+                16,
+                131,
+                58,
+                137,
+                125,
+                78,
+                55,
+                40,
+                251,
+                132,
+                49,
+                83,
+                237,
+                255,
+                15,
+                36,
+                190,
+                81,
+                62,
+                250,
+                188,
+                243,
+                92,
+                69
+              ]
+            }
+          }
+        },
+        {
+          "name": "delegation_record_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vault"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegation_program"
+            }
+          }
+        },
+        {
+          "name": "delegation_metadata_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  45,
+                  109,
+                  101,
+                  116,
+                  97,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vault"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegation_program"
+            }
+          }
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "authority"
+              },
+              {
+                "kind": "arg",
+                "path": "vault_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "buffer_secret",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  117,
+                  102,
+                  102,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "secret"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                2,
+                228,
+                117,
+                238,
+                189,
+                160,
+                52,
+                17,
+                16,
+                131,
+                58,
+                137,
+                125,
+                78,
+                55,
+                40,
+                251,
+                132,
+                49,
+                83,
+                237,
+                255,
+                15,
+                36,
+                190,
+                81,
+                62,
+                250,
+                188,
+                243,
+                92,
+                69
+              ]
+            }
+          }
+        },
+        {
+          "name": "delegation_record_secret",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "secret"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegation_program"
+            }
+          }
+        },
+        {
+          "name": "delegation_metadata_secret",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  45,
+                  109,
+                  101,
+                  116,
+                  97,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "secret"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegation_program"
+            }
+          }
+        },
+        {
+          "name": "secret",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  99,
+                  114,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vault"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner_program",
+          "address": "CHsJB2rZ9jg6cRxvgNusj4oRJVW2FDNJtEjfmDEf6i8"
+        },
+        {
+          "name": "delegation_program",
+          "address": "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "vault_id",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "end_vault",
+      "docs": [
+        "ER. Once the vault is final: commits and undelegates it, its secret (now safe to publish)",
+        "and every registered seat. Anyone can call it.",
+        "remaining_accounts: every registered seat in roster order."
+      ],
+      "discriminator": [
+        53,
+        124,
+        101,
+        30,
+        158,
+        178,
+        171,
+        44
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "relations": [
+            "secret"
+          ]
+        },
+        {
+          "name": "secret",
+          "writable": true
+        },
+        {
+          "name": "magic_program",
+          "address": "Magic11111111111111111111111111111111111111"
+        },
+        {
+          "name": "magic_context",
+          "writable": true,
+          "address": "MagicContext1111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "exit_seat",
+      "docs": [
+        "ER. Pulls a seat that was never registered back to the base layer, so its credit can be",
+        "reclaimed with `close_seat`. Signed by the seat's session key."
+      ],
+      "discriminator": [
+        45,
+        153,
+        182,
+        140,
+        130,
+        221,
+        95,
+        157
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "seat",
+          "writable": true
+        },
+        {
+          "name": "magic_program",
+          "address": "Magic11111111111111111111111111111111111111"
+        },
+        {
+          "name": "magic_context",
+          "writable": true,
+          "address": "MagicContext1111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "expire_vault",
+      "docs": [
+        "ER. Closes a vault whose time is up (Active past `expires_at`) or whose VRF never answered",
+        "(Setup, SETUP_TIMEOUT_SECS after the request). Needs no signer, so the rollup's scheduler",
+        "can call it. Calling it when nothing is due is a harmless no-op."
+      ],
+      "discriminator": [
+        234,
+        65,
+        198,
+        211,
+        60,
+        48,
+        139,
+        108
+      ],
+      "accounts": [
+        {
+          "name": "vault",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "init_seat_permission",
+      "docs": [
+        "ER. Makes a seat's feedback private: only its session key can read it through the TEE.",
+        "Idempotent; paid from the rent the seat was pre-funded with at join."
+      ],
+      "discriminator": [
+        7,
+        181,
+        166,
+        201,
+        32,
+        242,
+        90,
+        14
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "seat",
+          "writable": true
+        },
+        {
+          "name": "permission",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  109,
+                  105,
+                  115,
+                  115,
+                  105,
+                  111,
+                  110,
+                  58
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "seat"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                136,
+                161,
+                10,
+                196,
+                33,
+                152,
+                1,
+                214,
+                246,
+                106,
+                29,
+                60,
+                6,
+                152,
+                192,
+                102,
+                169,
+                175,
+                212,
+                217,
+                180,
+                252,
+                231,
+                71,
+                151,
+                141,
+                209,
+                5,
+                168,
+                212,
+                103,
+                82
+              ]
+            }
+          }
+        },
+        {
+          "name": "permission_program",
+          "address": "ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1"
+        },
+        {
+          "name": "ephemeral_vault",
+          "writable": true,
+          "address": "MagicVau1t999999999999999999999999999999999"
+        },
+        {
+          "name": "magic_program",
+          "address": "Magic11111111111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "init_secret_permission",
+      "docs": [
+        "ER. Locks the secret: private, with NO members. Must exist before `request_secret`, so the",
+        "code can never land in an account that anyone could read. Idempotent; anyone can call it."
+      ],
+      "discriminator": [
+        119,
+        255,
+        46,
+        25,
+        227,
+        234,
+        106,
+        24
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "secret",
+          "writable": true
+        },
+        {
+          "name": "permission",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  109,
+                  105,
+                  115,
+                  115,
+                  105,
+                  111,
+                  110,
+                  58
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "secret"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                136,
+                161,
+                10,
+                196,
+                33,
+                152,
+                1,
+                214,
+                246,
+                106,
+                29,
+                60,
+                6,
+                152,
+                192,
+                102,
+                169,
+                175,
+                212,
+                217,
+                180,
+                252,
+                231,
+                71,
+                151,
+                141,
+                209,
+                5,
+                168,
+                212,
+                103,
+                82
+              ]
+            }
+          }
+        },
+        {
+          "name": "permission_program",
+          "address": "ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1"
+        },
+        {
+          "name": "ephemeral_vault",
+          "writable": true,
+          "address": "MagicVau1t999999999999999999999999999999999"
+        },
+        {
+          "name": "magic_program",
+          "address": "Magic11111111111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "init_vault_permission",
+      "docs": [
+        "ER. Gives the vault a public permission so every authenticated TEE client can read the pot.",
+        "Idempotent; anyone can call it (no caller-chosen arguments)."
+      ],
+      "discriminator": [
+        122,
+        99,
+        66,
+        157,
+        247,
+        230,
+        12,
+        14
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "permission",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  109,
+                  105,
+                  115,
+                  115,
+                  105,
+                  111,
+                  110,
+                  58
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vault"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                136,
+                161,
+                10,
+                196,
+                33,
+                152,
+                1,
+                214,
+                246,
+                106,
+                29,
+                60,
+                6,
+                152,
+                192,
+                102,
+                169,
+                175,
+                212,
+                217,
+                180,
+                252,
+                231,
+                71,
+                151,
+                141,
+                209,
+                5,
+                168,
+                212,
+                103,
+                82
+              ]
+            }
+          }
+        },
+        {
+          "name": "permission_program",
+          "address": "ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1"
+        },
+        {
+          "name": "ephemeral_vault",
+          "writable": true,
+          "address": "MagicVau1t999999999999999999999999999999999"
+        },
+        {
+          "name": "magic_program",
+          "address": "Magic11111111111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "join_vault",
+      "docs": [
+        "Base. Takes a wallet's guess credit and opens its seat. Works while the vault is already",
+        "delegated: the vault's static settings are read from its (stale but intact) base copy.",
+        "Send `delegate_seat` in the same transaction."
+      ],
+      "discriminator": [
+        73,
+        225,
+        253,
+        176,
+        198,
+        180,
+        207,
+        152
+      ],
+      "accounts": [
+        {
+          "name": "player",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "vault",
+          "docs": [
+            "delegated, so it cannot be an `Account<Vault>` here."
+          ]
+        },
+        {
+          "name": "session",
+          "writable": true
+        },
+        {
+          "name": "seat",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vault"
+              },
+              {
+                "kind": "account",
+                "path": "player"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "session_signer",
+          "type": "pubkey"
+        },
+        {
+          "name": "deposit_lamports",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "process_undelegation",
+      "discriminator": [
+        196,
+        28,
+        41,
+        206,
+        48,
+        37,
+        51,
+        167
+      ],
+      "accounts": [
+        {
+          "name": "base_account",
+          "writable": true
+        },
+        {
+          "name": "buffer",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  117,
+                  110,
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  101,
+                  45,
+                  98,
+                  117,
+                  102,
+                  102,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "base_account"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                181,
+                183,
+                0,
+                225,
+                242,
+                87,
+                58,
+                192,
+                204,
+                6,
+                34,
+                1,
+                52,
+                74,
+                207,
+                151,
+                184,
+                53,
+                6,
+                235,
+                140,
+                229,
+                25,
+                152,
+                204,
+                98,
+                126,
+                24,
+                147,
+                128,
+                167,
+                62
+              ]
+            }
+          }
+        },
+        {
+          "name": "payer",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "account_seeds",
+          "type": {
+            "vec": "bytes"
+          }
+        }
+      ]
+    },
+    {
+      "name": "register_seat",
+      "docs": [
+        "ER. Adds a delegated seat to the vault's roster. Signed by the seat's session key."
+      ],
+      "discriminator": [
+        170,
+        215,
+        245,
+        64,
+        6,
+        252,
+        41,
+        116
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "relations": [
+            "seat"
+          ]
+        },
+        {
+          "name": "seat",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "request_secret",
+      "docs": [
+        "ER. Asks the VRF oracle for the code. Refuses to run until the secret's permission exists."
+      ],
+      "discriminator": [
+        113,
+        70,
+        219,
+        232,
+        54,
+        221,
+        143,
+        111
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "relations": [
+            "secret"
+          ]
+        },
+        {
+          "name": "secret"
+        },
+        {
+          "name": "secret_permission",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  109,
+                  105,
+                  115,
+                  115,
+                  105,
+                  111,
+                  110,
+                  58
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "secret"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                136,
+                161,
+                10,
+                196,
+                33,
+                152,
+                1,
+                214,
+                246,
+                106,
+                29,
+                60,
+                6,
+                152,
+                192,
+                102,
+                169,
+                175,
+                212,
+                217,
+                180,
+                252,
+                231,
+                71,
+                151,
+                141,
+                209,
+                5,
+                168,
+                212,
+                103,
+                82
+              ]
+            }
+          }
+        },
+        {
+          "name": "oracle_queue",
+          "writable": true,
+          "address": "5hBR571xnXppuCPveTrctfTU7tJLSN94nq7kv7FRK5Tc"
+        },
+        {
+          "name": "program_identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vrf_program",
+          "address": "Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz"
+        },
+        {
+          "name": "slot_hashes",
+          "address": "SysvarS1otHashes111111111111111111111111111"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "schedule_expiry",
+      "docs": [
+        "ER. Hands the clock to the rollup's own scheduler: a crank that calls `expire_vault` every",
+        "second until just after the vault's deadline, so an expired vault closes with nobody online.",
+        "Anyone can schedule it once the vault is Active.",
+        "",
+        "The scheduled instruction carries no signer, which is what both the 1.x scheduler and the",
+        "2.0 (Hydra) one accept. On 2.0 a `hydra-cranker` must be running for it to fire; until it",
+        "is confirmed for the target rollup, treat the crank as a bonus and keep clients calling",
+        "`expire_vault` themselves."
+      ],
+      "discriminator": [
+        247,
+        234,
+        218,
+        113,
+        185,
+        202,
+        93,
+        111
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "magic_program",
+          "address": "Magic11111111111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "settle_vault",
+      "docs": [
+        "Base. Once the vault is final and back on the base layer: sweeps every fee into the vault,",
+        "pays out the pot, refunds each seat's unspent credit and closes the seats and the secret.",
+        "remaining_accounts: every registered seat in roster order, then each seat's wallet."
+      ],
+      "discriminator": [
+        43,
+        37,
+        36,
+        63,
+        170,
+        246,
+        191,
+        230
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "docs": [
+            "Anyone can trigger settlement."
+          ],
+          "signer": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vault.creator",
+                "account": "Vault"
+              },
+              {
+                "kind": "account",
+                "path": "vault.vault_id",
+                "account": "Vault"
+              }
+            ]
+          },
+          "relations": [
+            "secret"
+          ]
+        },
+        {
+          "name": "secret",
+          "writable": true
+        },
+        {
+          "name": "creator",
+          "writable": true,
+          "relations": [
+            "vault"
+          ]
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "submit_guess",
+      "docs": [
+        "ER. One paid guess. Pays `fee_for(guesses so far)` from the seat's credit, scores the guess",
+        "against the secret inside the TEE, and writes the black/white feedback to the seat's private",
+        "history. The vault only learns the guess count and the best black-peg score so far."
+      ],
+      "discriminator": [
+        61,
+        124,
+        32,
+        227,
+        64,
+        198,
+        252,
+        3
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "relations": [
+            "secret",
+            "seat"
+          ]
+        },
+        {
+          "name": "secret"
+        },
+        {
+          "name": "seat",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "guess",
+          "type": {
+            "array": [
+              "u8",
+              8
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Seat",
+      "discriminator": [
+        90,
+        228,
+        22,
+        90,
+        162,
+        86,
+        173,
+        26
+      ]
+    },
+    {
+      "name": "Secret",
+      "discriminator": [
+        17,
+        168,
+        51,
+        21,
+        155,
+        143,
+        2,
+        68
+      ]
+    },
+    {
+      "name": "Vault",
+      "discriminator": [
+        211,
+        8,
+        232,
+        43,
+        2,
+        152,
+        117,
+        119
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "VaultSettled",
+      "discriminator": [
+        203,
+        151,
+        101,
+        220,
+        6,
+        59,
+        48,
+        30
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "BadParams",
+      "msg": "Vault parameters are out of range"
+    },
+    {
+      "code": 6001,
+      "name": "TooEasy",
+      "msg": "That code space is too small: a bot would crack it for free"
+    },
+    {
+      "code": 6002,
+      "name": "Overflow",
+      "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6003,
+      "name": "BadVault",
+      "msg": "Not a vault of this program"
+    },
+    {
+      "code": 6004,
+      "name": "DepositTooSmall",
+      "msg": "Deposit must cover at least one guess"
+    },
+    {
+      "code": 6005,
+      "name": "UnknownSigner",
+      "msg": "Signer is not this seat's session key"
+    },
+    {
+      "code": 6006,
+      "name": "NotActive",
+      "msg": "Vault is not accepting guesses"
+    },
+    {
+      "code": 6007,
+      "name": "NotSetup",
+      "msg": "Vault has already opened or closed"
+    },
+    {
+      "code": 6008,
+      "name": "TimeUp",
+      "msg": "The vault's clock has run out"
+    },
+    {
+      "code": 6009,
+      "name": "NotSeated",
+      "msg": "Seat is not on the vault's roster"
+    },
+    {
+      "code": 6010,
+      "name": "AlreadySeated",
+      "msg": "Seat is already on the roster"
+    },
+    {
+      "code": 6011,
+      "name": "SeatInUse",
+      "msg": "Seat is on a roster; it settles with the vault"
+    },
+    {
+      "code": 6012,
+      "name": "VaultFull",
+      "msg": "Vault roster is full"
+    },
+    {
+      "code": 6013,
+      "name": "Cooldown",
+      "msg": "Wait a moment between guesses"
+    },
+    {
+      "code": 6014,
+      "name": "BadGuess",
+      "msg": "Guess has a symbol out of range or a dirty tail"
+    },
+    {
+      "code": 6015,
+      "name": "InsufficientCredit",
+      "msg": "Not enough prepaid credit for this guess"
+    },
+    {
+      "code": 6016,
+      "name": "BadStatus",
+      "msg": "Unknown vault status"
+    },
+    {
+      "code": 6017,
+      "name": "NotFinal",
+      "msg": "Vault is not final yet"
+    },
+    {
+      "code": 6018,
+      "name": "AlreadySettled",
+      "msg": "Vault is already settled"
+    },
+    {
+      "code": 6019,
+      "name": "BadSeat",
+      "msg": "Seat account does not match the roster"
+    },
+    {
+      "code": 6020,
+      "name": "FeesMismatch",
+      "msg": "Fee accounting does not match the pot"
+    },
+    {
+      "code": 6021,
+      "name": "SecretNotLocked",
+      "msg": "The secret has no permission yet; lock it before requesting randomness"
+    },
+    {
+      "code": 6022,
+      "name": "AlreadyRequested",
+      "msg": "Randomness already requested"
+    },
+    {
+      "code": 6023,
+      "name": "AlreadyScheduled",
+      "msg": "Expiry crank already scheduled"
+    }
+  ],
+  "types": [
+    {
+      "name": "GuessRecord",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "guess",
+            "type": {
+              "array": [
+                "u8",
+                8
+              ]
+            }
+          },
+          {
+            "name": "black",
+            "type": "u8"
+          },
+          {
+            "name": "white",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Seat",
+      "docs": [
+        "One wallet's place in one vault: its prepaid guess credit and its private feedback.",
+        "Delegated to the TEE; readable only by the wallet's session key."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "player",
+            "type": "pubkey"
+          },
+          {
+            "name": "session",
+            "docs": [
+              "Browser key that signs guesses inside the rollup."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "registered",
+            "type": "bool"
+          },
+          {
+            "name": "index",
+            "docs": [
+              "Index in `Vault.seats`, or NOT_SEATED."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "deposited",
+            "docs": [
+              "Credit the wallet prepaid on the base layer. Refunded at settlement, minus `spent`."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "spent",
+            "type": "u64"
+          },
+          {
+            "name": "guesses",
+            "type": "u32"
+          },
+          {
+            "name": "last_guess_slot",
+            "type": "u64"
+          },
+          {
+            "name": "history_head",
+            "type": "u8"
+          },
+          {
+            "name": "history",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "GuessRecord"
+                  }
+                },
+                16
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Secret",
+      "docs": [
+        "The secret code. Delegated to the TEE with a private permission and **no members**, so no",
+        "wallet, session key, or the creator can read it. Only the program (running inside the TEE) does."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "ready",
+            "type": "bool"
+          },
+          {
+            "name": "code",
+            "type": {
+              "array": [
+                "u8",
+                8
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Vault",
+      "docs": [
+        "The public face of a heist: pot, clock, and how close anyone has got. Never the secret."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "creator",
+            "type": "pubkey"
+          },
+          {
+            "name": "vault_id",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          },
+          {
+            "name": "code_len",
+            "type": "u8"
+          },
+          {
+            "name": "symbols",
+            "type": "u8"
+          },
+          {
+            "name": "seed_lamports",
+            "docs": [
+              "Creator's stake, held in this account from creation."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "guess_fee",
+            "docs": [
+              "Price of a seat's first guess; each later guess costs `fee_step` more than the one before."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "fee_step",
+            "type": "u64"
+          },
+          {
+            "name": "creator_bps",
+            "type": "u16"
+          },
+          {
+            "name": "consolation_bps",
+            "type": "u16"
+          },
+          {
+            "name": "duration_secs",
+            "type": "u32"
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          },
+          {
+            "name": "expires_at",
+            "docs": [
+              "Set when the secret lands; guessing closes at this time."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "vrf_requested",
+            "type": "bool"
+          },
+          {
+            "name": "vrf_requested_at",
+            "type": "i64"
+          },
+          {
+            "name": "expiry_scheduled",
+            "type": "bool"
+          },
+          {
+            "name": "fees",
+            "docs": [
+              "Sum of every fee paid. Lives in the seats until settlement; the pot is `seed + fees`."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "guesses",
+            "type": "u32"
+          },
+          {
+            "name": "best_black",
+            "docs": [
+              "Highest black-peg count anyone has reached, and who got there first."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "best_by",
+            "type": "pubkey"
+          },
+          {
+            "name": "winner",
+            "type": "pubkey"
+          },
+          {
+            "name": "revealed",
+            "docs": [
+              "The code, copied here only once the vault is final."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                8
+              ]
+            }
+          },
+          {
+            "name": "seat_count",
+            "type": "u8"
+          },
+          {
+            "name": "seats",
+            "type": {
+              "array": [
+                "pubkey",
+                8
+              ]
+            }
+          },
+          {
+            "name": "settled",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VaultParams",
+      "docs": [
+        "Everything a creator chooses. The secret itself is not a parameter: the VRF picks it."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "code_len",
+            "type": "u8"
+          },
+          {
+            "name": "symbols",
+            "type": "u8"
+          },
+          {
+            "name": "seed_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "guess_fee",
+            "type": "u64"
+          },
+          {
+            "name": "fee_step",
+            "type": "u64"
+          },
+          {
+            "name": "creator_bps",
+            "type": "u16"
+          },
+          {
+            "name": "consolation_bps",
+            "type": "u16"
+          },
+          {
+            "name": "duration_secs",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VaultSettled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          },
+          {
+            "name": "winner",
+            "type": "pubkey"
+          },
+          {
+            "name": "closest",
+            "type": "pubkey"
+          },
+          {
+            "name": "fees",
+            "type": "u64"
+          },
+          {
+            "name": "to_winner",
+            "type": "u64"
+          },
+          {
+            "name": "to_creator",
+            "type": "u64"
+          },
+          {
+            "name": "to_closest",
+            "type": "u64"
+          }
+        ]
+      }
+    }
+  ]
+}
