@@ -1,12 +1,9 @@
 import { Keypair, PublicKey } from "@solana/web3.js";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Chain,
-  CreateOpts,
   GUESS_COOLDOWN_MS,
   MAX_SEATS,
-  NETS,
-  Net,
+  PROGRAM_ID,
   SeatState,
   Status,
   STATUS_NAMES,
@@ -18,31 +15,35 @@ import {
   orderedHistory,
   seatPda,
 } from "./chain";
-import { connectPhantom, devWallet, hasPhantom, loadSetupKey, newSetupKey, saveSetupKey, sessionKey } from "./wallet";
+import { useWallet } from "@solana/wallet-adapter-react";
+import { Board, MusicButton, type Hist } from "./Board";
+import { ConnectProvider, ConnectSheet, useConnectSheet } from "./connect";
+import { DRINKS } from "./drinks";
+import { DEV, LAMPORTS, chain, codeSpace, fmtTime, net, short, sol } from "./env";
+import { armMusic } from "./feel";
+import { Home } from "./Home";
+import { HowToPlay } from "./How";
+import { Confetti, CopyButton, EnclaveBadge } from "./ui";
+import { devWallet, loadSetupKey, sessionKey } from "./wallet";
 
-const LAMPORTS = 1_000_000_000;
-const net: Net = new URLSearchParams(location.search).get("net") === "local" ? "local" : "devnet";
-const DEV = new URLSearchParams(location.search).has("dev");
-const chain = new Chain(NETS[net]);
-
-const sol = (lamports: number | { toString(): string }) => (Number(lamports.toString()) / LAMPORTS).toFixed(3);
-const short = (k: PublicKey | string) => {
-  const s = k.toString();
-  return `${s.slice(0, 4)}…${s.slice(-4)}`;
-};
-const PALETTE = ["#ef4444", "#f97316", "#eab308", "#84cc16", "#22c55e", "#14b8a6", "#06b6d4", "#3b82f6", "#6366f1", "#8b5cf6", "#d946ef", "#ec4899", "#f43f5e", "#a8a29e", "#fafaf9", "#78716c"];
-
-/** A vault link: #/v/<address>. */
-function useRoute(): [string | null, (v: string | null) => void] {
-  const read = () => /^#\/v\/(\w+)/.exec(location.hash)?.[1] ?? null;
-  const [r, setR] = useState(read);
+/** Routes: #/v/<address> is a vault, #/how is the rules page, anything else is home. */
+function useRoute(): [string | null, "how" | "practice" | null, (v: string | null) => void] {
+  const [hash, setHash] = useState(location.hash);
   useEffect(() => {
-    const on = () => setR(read());
+    const on = () => {
+      setHash(location.hash);
+      window.scrollTo(0, 0);
+    };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
-  return [r, (v) => (location.hash = v ? `#/v/${v}` : "#/")];
+  return [
+    /^#\/v\/(\w+)/.exec(hash)?.[1] ?? null,
+    (/^#\/(how|practice)$/.exec(hash)?.[1] as "how" | "practice" | undefined) ?? null,
+    (v) => (location.hash = v ? `#/v/${v}` : "#/"),
+  ];
 }
+
 
 function useNow(ms = 250) {
   const [t, setT] = useState(chainNow());
@@ -53,62 +54,125 @@ function useNow(ms = 250) {
   return t;
 }
 
-function Peg({ n, size = 28 }: { n: number; size?: number }) {
-  return (
-    <span className="peg" style={{ background: PALETTE[n % PALETTE.length], width: size, height: size }} title={`symbol ${n}`}>
-      {n}
-    </span>
-  );
-}
-
-function Feedback({ black, white }: { black: number; white: number }) {
-  return (
-    <span className="feedback" title={`${black} right place, ${white} right symbol elsewhere`}>
-      {Array.from({ length: black }, (_, i) => (
-        <i key={`b${i}`} className="dot black" />
-      ))}
-      {Array.from({ length: white }, (_, i) => (
-        <i key={`w${i}`} className="dot white" />
-      ))}
-      {black + white === 0 && <em>nothing</em>}
-    </span>
-  );
-}
 
 export default function App() {
-  const [wallet, setWallet] = useState<WalletSigner | null>(null);
-  const [route, go] = useRoute();
+  const adapter = useWallet();
+  const [dev, setDev] = useState<WalletSigner | null>(null);
+  const [route, page, go] = useRoute();
   const [error, setError] = useState<string | null>(null);
+  const [balance, setBalance] = useState<number | null>(null);
+  const [sheet, setSheet] = useState(false);
 
-  const connect = async (dev: boolean) => {
+  // The chain code wants a plain { publicKey, signTransaction }. Keep that object's identity tied to the
+  // address so effects that depend on `wallet` do not re-run on every render.
+  const signRef = useRef(adapter.signTransaction);
+  signRef.current = adapter.signTransaction;
+  const adapterKey = adapter.publicKey?.toBase58() ?? null;
+  const adapterSigner = useMemo<WalletSigner | null>(
+    () =>
+      adapter.publicKey
+        ? {
+            publicKey: adapter.publicKey,
+            signTransaction: async (tx) => {
+              const sign = signRef.current;
+              if (!sign) throw new Error("This wallet cannot sign transactions. Try another wallet.");
+              return sign(tx);
+            },
+          }
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [adapterKey],
+  );
+  const wallet = dev ?? adapterSigner;
+  const connectUi = useMemo(() => ({ open: () => setSheet(true) }), []);
+
+  useEffect(() => armMusic(), []);
+  useEffect(() => {
+    const on = (e: Event) => setError((e as CustomEvent<string>).detail);
+    window.addEventListener("vh:walleterror", on);
+    return () => window.removeEventListener("vh:walleterror", on);
+  }, []);
+  useEffect(() => {
+    if (wallet) setError(null);
+  }, [wallet]);
+
+  // Show the wallet's SOL so an empty wallet is obvious before a transaction fails.
+  useEffect(() => {
+    if (!wallet) return setBalance(null);
+    let alive = true;
+    const tick = () => chain.base.getBalance(wallet.publicKey).then((b) => alive && setBalance(b), () => {});
+    void tick();
+    const id = setInterval(tick, 5000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [wallet]);
+
+  const connectDev = async () => {
     try {
-      setWallet(dev ? await devWallet(chain) : await connectPhantom());
+      setDev(await devWallet(chain));
       setError(null);
     } catch (e) {
       setError(chain.describeError(e));
     }
   };
+  const disconnect = async () => {
+    setDev(null);
+    await adapter.disconnect().catch(() => {});
+  };
 
   return (
+    <ConnectProvider value={connectUi}>
     <div className="app">
-      <header>
+      <header className="topbar">
         <a href="#/" className="brand">
-          VAULT<span>HEIST</span>
+          <img src="/logo-512.png" alt="" width="36" height="36" />
+          <b>Crack<span>pot</span></b>
         </a>
-        <span className="net">{net}</span>
+        <span className="net">{net === "devnet" ? "test coins" : net}</span>
+        <a href="#/practice" className={`navlink${page === "practice" ? " on" : ""}`}>Play free</a>
+        <a href="#/how" className={`navlink${page === "how" ? " on" : ""}`}>How to play</a>
         <span className="spacer" />
         {wallet ? (
-          <code className="who">{short(wallet.publicKey)}</code>
-        ) : (
           <>
-            <button onClick={() => connect(false)}>{hasPhantom() ? "Connect Phantom" : "Phantom not found"}</button>
-            {DEV && <button className="ghost" onClick={() => connect(true)}>Dev wallet</button>}
+            {balance !== null && <span className={`bal${balance < 0.05 * LAMPORTS ? " low" : ""}`}>{sol(balance)} SOL</span>}
+            <button className="who" onClick={() => setSheet(true)} title="Your wallet">{short(wallet.publicKey)}</button>
           </>
+        ) : (
+          <button onClick={() => setSheet(true)} disabled={adapter.connecting}>{adapter.connecting ? "Connecting…" : "Connect wallet"}</button>
         )}
       </header>
+      <MusicButton />
+      <nav className="mnav" aria-label="Pages">
+        <a href="#/practice" className={`navlink${page === "practice" ? " on" : ""}`}>Play free</a>
+        <a href="#/how" className={`navlink${page === "how" ? " on" : ""}`}>How to play</a>
+      </nav>
+      <ConnectSheet
+        open={sheet}
+        onClose={() => setSheet(false)}
+        devAvailable={DEV}
+        devActive={!!dev}
+        onDev={connectDev}
+        onDisconnect={disconnect}
+        address={wallet ? wallet.publicKey.toBase58() : null}
+        onCopy={() => void navigator.clipboard?.writeText(wallet!.publicKey.toBase58()).catch(() => {})}
+      />
       {error && <p className="error">{error}</p>}
+      {wallet && balance !== null && balance < 0.05 * LAMPORTS && (
+        <div className="notice">
+          <span>
+            Your wallet has {sol(balance)} SOL on {net}, not enough to play. {net === "devnet" ? "Devnet SOL is free: copy your address and paste it at faucet.solana.com." : "Airdrop some SOL to it."}
+          </span>
+          <CopyButton text={() => wallet.publicKey.toBase58()} label="Copy wallet address" />
+        </div>
+      )}
       <main>
-        {route ? (
+        {page === "how" ? (
+          <HowToPlay />
+        ) : page === "practice" ? (
+          <Practice />
+        ) : route ? (
           (() => {
             try {
               return <VaultView key={route} wallet={wallet} vault={new PublicKey(route)} />;
@@ -121,85 +185,157 @@ export default function App() {
         )}
       </main>
     </div>
+    </ConnectProvider>
   );
 }
 
-// -------------------------------------------------------------------- home
-
-function Home({ wallet, open }: { wallet: WalletSigner | null; open: (vault: string) => void }) {
-  const [address, setAddress] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [f, setF] = useState({ seed: "0.5", fee: "0.01", step: "0.002", codeLen: 4, symbols: 6, minutes: 30, creatorPct: 10, consolationPct: 30 });
-
-  const create = async () => {
-    if (!wallet) return setError("Connect a wallet first");
-    setBusy("Creating the vault and handing it to the rollup…");
-    setError(null);
-    const o: CreateOpts = {
-      seedLamports: Math.round(Number(f.seed) * LAMPORTS),
-      guessFee: Math.round(Number(f.fee) * LAMPORTS),
-      feeStep: Math.round(Number(f.step) * LAMPORTS),
-      creatorBps: f.creatorPct * 100,
-      consolationBps: f.consolationPct * 100,
-      durationSecs: f.minutes * 60,
-      codeLen: f.codeLen,
-      symbols: f.symbols,
-    };
-    const setup = newSetupKey();
-    try {
-      const { vault } = await chain.createVault(wallet, setup, o, (v) => saveSetupKey(v, setup));
-      open(vault.toBase58());
-    } catch (e) {
-      setError(chain.describeError(e));
-    } finally {
-      setBusy(null);
+/** Same board, random local code, no wallet and no money: learn the game before paying for guesses. */
+function Practice() {
+  const LEN = 4;
+  const KINDS = DRINKS.length;
+  // Same rule as a live game: every drink in the code is different (a random shuffle, first LEN picked).
+  const fresh = () => {
+    const pool = Array.from({ length: KINDS }, (_, i) => i);
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
     }
+    return pool.slice(0, LEN);
+  };
+  const [secret, setSecret] = useState(fresh);
+  const [draft, setDraft] = useState<number[]>([]);
+  const [history, setHistory] = useState<Hist>([]);
+  const [gaveUp, setGaveUp] = useState(false);
+  // Suspense: the last guess lands, a beat passes, the curtain rolls aside, then the result card appears.
+  const [curtainUp, setCurtainUp] = useState(false);
+  const [card, setCard] = useState(false);
+  const v = useMemo(() => ({ codeLen: LEN, symbols: KINDS }) as unknown as VaultState, [LEN, KINDS]);
+
+  const score = (g: number[]) => {
+    let black = 0;
+    const s = new Array(KINDS).fill(0);
+    const q = new Array(KINDS).fill(0);
+    g.forEach((x, i) => (x === secret[i] ? black++ : (s[secret[i]]++, q[x]++)));
+    return { black, white: s.reduce((a, c, i) => a + Math.min(c, q[i]), 0) };
+  };
+  const guess = () => {
+    const { black, white } = score(draft);
+    setHistory([...history, { guess: [...draft], black, white } as Hist[number]]);
+    setDraft([]);
+  };
+  const won = history.length > 0 && history[history.length - 1].black === LEN;
+  const over = won || gaveUp;
+  const again = () => {
+    setSecret(fresh());
+    setHistory([]);
+    setDraft([]);
+    setGaveUp(false);
   };
 
-  const space = f.symbols ** f.codeLen;
+  useEffect(() => {
+    if (!over) {
+      setCurtainUp(false);
+      setCard(false);
+      return;
+    }
+    const a = setTimeout(() => setCurtainUp(true), won ? 650 : 100);
+    const b = setTimeout(() => setCard(true), won ? 2300 : 1500);
+    return () => {
+      clearTimeout(a);
+      clearTimeout(b);
+    };
+  }, [over, won]);
+
+  const n = history.length;
+  const end = over ? (
+    card ? (
+      <div className={`endcard${won ? " won" : ""}`}>
+        {won && <Confetti />}
+        <h2>{won ? `Cracked in ${n} ${n === 1 ? "guess" : "guesses"}!` : "That was the code"}</h2>
+        <p className="muted">
+          {!won
+            ? "Not every code falls. Open with guesses that test different drinks."
+            : n <= 5
+              ? "That is real safe-cracker speed."
+              : n <= 8
+                ? "Solid. In a real game fewer guesses means less spent."
+                : "You got there. In a real game every extra guess costs more, so test different drinks early."}
+        </p>
+        <button className="go" onClick={again}>Play again</button>
+        <p className="muted">Ready for a prize? <a className="inline" href="#/">Join or host a real game</a></p>
+      </div>
+    ) : (
+      <p className="suspense" aria-live="polite">{won ? "Lock cracked…" : "Opening the curtain…"}</p>
+    )
+  ) : undefined;
+
   return (
-    <div className="grid2">
-      <section className="card">
-        <h2>Crack a vault</h2>
-        <p className="muted">Paste a vault address or open a shared link. Every guess costs real money; the first exact match takes the pot.</p>
-        <input placeholder="Vault address" value={address} onChange={(e) => setAddress(e.target.value.trim())} />
-        <button disabled={!address} onClick={() => open(address)}>Open vault</button>
-      </section>
-      <section className="card">
-        <h2>Lock a vault</h2>
-        <p className="muted">You stake the seed. A VRF picks the code inside the TEE: you never see it either.</p>
-        <div className="form">
-          <label>Seed (SOL)<input value={f.seed} onChange={(e) => setF({ ...f, seed: e.target.value })} /></label>
-          <label>First guess (SOL)<input value={f.fee} onChange={(e) => setF({ ...f, fee: e.target.value })} /></label>
-          <label>Each guess costs more by (SOL)<input value={f.step} onChange={(e) => setF({ ...f, step: e.target.value })} /></label>
-          <label>Code length<input type="number" min={3} max={8} value={f.codeLen} onChange={(e) => setF({ ...f, codeLen: +e.target.value })} /></label>
-          <label>Symbols<input type="number" min={4} max={16} value={f.symbols} onChange={(e) => setF({ ...f, symbols: +e.target.value })} /></label>
-          <label>Minutes open<input type="number" min={1} max={1440} value={f.minutes} onChange={(e) => setF({ ...f, minutes: +e.target.value })} /></label>
-          <label>Your cut if cracked (%)<input type="number" min={0} max={30} value={f.creatorPct} onChange={(e) => setF({ ...f, creatorPct: +e.target.value })} /></label>
-          <label>Closest player if not (%)<input type="number" min={0} max={50} value={f.consolationPct} onChange={(e) => setF({ ...f, consolationPct: +e.target.value })} /></label>
+    <div className="vault">
+      <header className="scoreboard">
+        <span className="badge s1">Practice</span>
+        <div className="sb-pot"><small>Prize</small><b>Free<i> play</i></b></div>
+        <div className="sb-stats">
+          <div><b>{n}</b><span>guesses</span></div>
+          <div><b>{LEN}</b><span>slots</span></div>
+          <div><b>{KINDS}</b><span>kinds</span></div>
         </div>
-        <p className="muted">{space.toLocaleString()} possible codes{space < 1000 ? " — too easy, the program will refuse it" : ""}.</p>
-        <button disabled={!!busy || space < 1000} onClick={create}>{busy ?? "Create vault"}</button>
-        {error && <p className="error">{error}</p>}
-      </section>
+      </header>
+      <Board v={v} draft={draft} setDraft={setDraft} history={history} credit={1} fee={0} guessesLeft={99} busy={null} ready onGuess={guess} free end={end} reveal={curtainUp ? secret : null} />
+      {!over && (
+        <p className="muted center">
+          Nothing here costs money.{" "}
+          <button className="linklike" onClick={again}>New code</button> · <button className="linklike" onClick={() => setGaveUp(true)}>Give up and reveal</button>
+        </p>
+      )}
     </div>
   );
 }
 
-// -------------------------------------------------------------------- vault
+/** Who got what once a game is paid out, worked out with the same rules the program pays by. */
+function PayoutTable({ v, wallet }: { v: VaultState; wallet: WalletSigner | null }) {
+  const seed = Number(v.seedLamports.toString());
+  const fees = Number(v.fees.toString());
+  const cut = Math.floor((fees * v.creatorBps) / 10_000);
+  const consolation = Math.floor((fees * v.consolationBps) / 10_000);
+  const hasClosest = v.guesses > 0 && v.bestBlack > 0;
+  const rows: { role: string; who: PublicKey; lamports: number }[] = [];
+  if (v.status === Status.Cracked) {
+    rows.push({ role: "Winner", who: v.winner, lamports: seed + fees - cut }, { role: "Host", who: v.creator, lamports: cut });
+  } else if (v.status === Status.Expired) {
+    if (hasClosest) rows.push({ role: "Closest player", who: v.bestBy, lamports: consolation });
+    rows.push({ role: "Host", who: v.creator, lamports: seed + fees - (hasClosest ? consolation : 0) });
+  } else {
+    rows.push({ role: "Host", who: v.creator, lamports: seed });
+  }
+  return (
+    <div className="payouts">
+      {rows.map((r) => (
+        <div key={r.role}>
+          <span>{r.role}</span>
+          <a href={chain.explorer("address", r.who.toBase58())} target="_blank" rel="noreferrer">
+            {wallet?.publicKey.equals(r.who) ? "You" : short(r.who)} ↗
+          </a>
+          <b>{sol(r.lamports)} SOL</b>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function VaultView({ wallet, vault }: { wallet: WalletSigner | null; vault: PublicKey }) {
   const [v, setV] = useState<VaultState | null>(null);
+  /** The payout transaction, for the explorer link. */
+  const [settleSig, setSettleSig] = useState<string | null>(null);
   /** The vault is still delegated: `revealed` is only filled once end_vault lands it on base. */
   const [onEr, setOnEr] = useState(true);
   const [seat, setSeat] = useState<SeatState | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<number[]>([]);
-  const [deposit, setDeposit] = useState("0.1");
+  const [deposit, setDeposit] = useState<string | null>(null);
   const lastGuessAt = useRef(0);
   const now = useNow();
+  const connectUi = useConnectSheet();
 
   const session: Keypair | null = useMemo(() => (wallet ? sessionKey(vault, wallet.publicKey) : null), [vault, wallet]);
   const isCreator = !!wallet && !!v && v.creator.equals(wallet.publicKey);
@@ -220,6 +356,12 @@ function VaultView({ wallet, vault }: { wallet: WalletSigner | null; vault: Publ
     return () => clearInterval(id);
   }, [refresh]);
 
+  // A game that was paid out earlier (or by someone else): find its payout transaction for the explorer link.
+  const paidOut = !!v?.settled;
+  useEffect(() => {
+    if (paidOut && !settleSig) void chain.settlementSignature(vault).then(setSettleSig, () => {});
+  }, [paidOut, settleSig, vault]);
+
   // Anyone seated (or the creator) closes the clock: the program ignores calls that are not due.
   const expired = !!v && v.status === Status.Active && now >= Number(v.expiresAt.toString());
   useEffect(() => {
@@ -239,17 +381,33 @@ function VaultView({ wallet, vault }: { wallet: WalletSigner | null; vault: Publ
     }
   };
 
-  if (!v) return <p className="muted">Loading vault {short(vault)}…</p>;
+  if (!v) return <p className="muted center">Finding the game {short(vault)}…</p>;
 
   const left = Math.max(0, Number(v.expiresAt.toString()) - now);
-  const mine = seat && v.seats.slice(0, v.seatCount).some((s) => s.equals(seatPda(vault, wallet!.publicKey)));
-  const fee = feeFor(v, seat?.guesses ?? 0);
+  const mine = !!seat && v.seats.slice(0, v.seatCount).some((s) => s.equals(seatPda(vault, wallet!.publicKey)));
+  const fee = Number(feeFor(v, seat?.guesses ?? 0).toString());
   const credit = seat ? Number(seat.deposited.toString()) - Number(seat.spent.toString()) : 0;
+  const history = seat ? orderedHistory(seat) : [];
   const final = isFinal(v.status);
   const code = v.revealed.slice(0, v.codeLen);
+  const pot = sol(Number(v.seedLamports.toString()) + Number(v.fees.toString()));
+  const iWon = v.status === Status.Cracked && !!wallet && v.winner.equals(wallet.publicKey);
 
-  const join = () =>
-    act("Taking your seat…", () => chain.joinVault(wallet!, session!, vault, Math.round(Number(deposit) * LAMPORTS)));
+  // How many more guesses the remaining credit pays for (fees rise with every guess).
+  let guessesLeft = 0;
+  for (let c = credit, g = seat?.guesses ?? 0; guessesLeft < 200; g++) {
+    const f = Number(feeFor(v, g).toString());
+    if (c < f) break;
+    c -= f;
+    guessesLeft++;
+  }
+
+  // Joining: presets in guesses, so nobody runs dry after two tries.
+  const costOf = (n: number) => Math.ceil((n * Number(v.guessFee.toString()) + Number(v.feeStep.toString()) * ((n * (n - 1)) / 2)) / 1e6) / 1e3;
+  const presets = [5, 8, 12].map((n) => ({ n, sol: costOf(n) }));
+  const dep = deposit ?? String(presets[1].sol);
+
+  const join = () => act("Joining the game…", () => chain.joinVault(wallet!, session!, vault, Math.round(Number(dep) * LAMPORTS)));
   const submit = () =>
     act("Guessing…", async () => {
       lastGuessAt.current = Date.now();
@@ -257,13 +415,10 @@ function VaultView({ wallet, vault }: { wallet: WalletSigner | null; vault: Publ
       setDraft([]);
     });
   const settle = () =>
-    act("Ending the heist and paying out…", async () => {
-      if (v.status !== Status.Setup && !expired) {
-        /* already final */
-      }
+    act("Revealing the code and paying out…", async () => {
       await chain.endVault(session!, vault, v);
       const landed = await chain.waitForBaseFinal(vault);
-      await chain.settleVault(wallet!, vault, landed);
+      setSettleSig(await chain.settleVault(wallet!, vault, landed));
     });
   const resume = () =>
     act("Resuming setup…", async () => {
@@ -272,101 +427,133 @@ function VaultView({ wallet, vault }: { wallet: WalletSigner | null; vault: Publ
       await chain.resumeOpen(setup, vault);
     });
 
+  // What replaces the Guess button while you cannot guess yet. The board itself stays fully visible.
+  let gate: ReactNode = undefined;
+  if (v.status === Status.Setup) {
+    gate = (
+      <div className="gate">
+        <b>Hiding the secret code…</b>
+        <span className="muted">The game is picking a code nobody will ever see, not even the host. A few seconds.</span>
+        {isCreator && !v.vrfRequested && <button onClick={resume} disabled={!!busy}>{busy ?? "Resume setup"}</button>}
+      </div>
+    );
+  } else if (v.status === Status.Active && !mine) {
+    gate = !wallet ? (
+      <div className="gate">
+        <b>Connect a wallet to play for the pot</b>
+        <span className="muted">Your wallet pays for guesses and receives any winnings. New here? Try it free first.</span>
+        <button className="go" onClick={connectUi.open}>Connect wallet</button>
+        <a className="inline" href="#/practice">Play a free practice round</a>
+      </div>
+    ) : (
+      <div className="gate">
+        <b>Buy a pack of guesses to join</b>
+        <span className="muted">Each guess costs a bit more than the last. Pick enough now, as it cannot be topped up. Whatever you do not spend comes back when the game ends.</span>
+        <div className="chips">
+          {presets.map((p) => (
+            <button key={p.n} className={`chipbtn${dep === String(p.sol) ? " on" : ""}`} onClick={() => setDeposit(String(p.sol))}>
+              {p.n} guesses <small>{p.sol} SOL</small>
+            </button>
+          ))}
+        </div>
+        <label>Credit (SOL)<input value={dep} inputMode="decimal" onChange={(e) => setDeposit(e.target.value)} /></label>
+        <button className="go" onClick={join} disabled={!!busy || v.seatCount >= MAX_SEATS}>{busy ?? (v.seatCount >= MAX_SEATS ? "Game is full" : "Join the game")}</button>
+      </div>
+    );
+  }
+
+  const outOfCredit = (
+    <div className="broke">
+      <h3>Out of credit</h3>
+      <p>
+        Your next guess costs <b>{sol(fee)} SOL</b> and you have <b>{sol(credit)}</b> left. Credit cannot be topped up once you have a seat.
+      </p>
+      <p>
+        The code stays hidden while the game is live. When someone cracks it or the clock hits 0:00 ({fmtTime(left)} from now), come back here to see the answer and get any leftover credit back.
+      </p>
+      <p className="muted">Other players can still crack it before then. Next time, buy 8 or more guesses.</p>
+    </div>
+  );
+
+  // Once the vault is over the board stays put. The curtain stays down until it is paid out, then rolls aside.
+  const revealed = final && v.status !== Status.Aborted && !onEr;
+  const end = final ? (
+    <div className={`endcard${iWon ? " won" : ""}`}>
+      {iWon && <Confetti />}
+      <p className="kicker">{v.status === Status.Cracked ? "Cracked" : v.status === Status.Expired ? "Time is up" : "Game called off"}</p>
+      <h2>{iWon ? "You cracked it!" : v.status === Status.Cracked ? `${short(v.winner)} cracked it` : v.status === Status.Expired ? "Nobody cracked it" : "Nothing was played"}</h2>
+      {v.status !== Status.Aborted && onEr && (
+        <p className="muted">The code is still behind the curtain. It is revealed when the game is paid out{mine || isCreator ? ": press the button." : ", which any player or the host can do."}</p>
+      )}
+      {!v.settled && (isCreator || mine) && wallet && (
+        <button className="go" onClick={settle} disabled={!!busy}>{busy ?? (v.status === Status.Aborted ? "Collect" : "Reveal the code & pay out")}</button>
+      )}
+      {v.settled && (
+        <>
+          <p className="muted">Paid out on Solana. Anyone can check it on the explorer. Unspent credit went back to each player.</p>
+          <PayoutTable v={v} wallet={wallet} />
+          <div className="proof">
+            {settleSig ? (
+              <a className="btn alt" href={chain.explorer("tx", settleSig)} target="_blank" rel="noreferrer">Payout transaction ↗</a>
+            ) : (
+              <span className="muted">Finding the payout transaction…</span>
+            )}
+            <a className="btn alt" href={chain.explorer("address", vault.toBase58())} target="_blank" rel="noreferrer">Game account ↗</a>
+            <a className="btn alt" href={chain.explorer("address", PROGRAM_ID.toBase58())} target="_blank" rel="noreferrer">Program ↗</a>
+          </div>
+          <p className="muted tiny">Guesses ran privately inside the rollup, so the explorer shows the opening and the payout, not each guess.</p>
+        </>
+      )}
+      <p className="muted">Want another go? <a className="inline" href="#/">Join or host a game</a></p>
+    </div>
+  ) : undefined;
+
+  const urgent = v.status === Status.Active && left > 0 && left < 60;
+
   return (
     <div className="vault">
-      <section className="card hero">
-        <div className="row">
-          <span className={`badge s${v.status}`}>{expired ? "Time up" : STATUS_NAMES[v.status]}</span>
-          <code>{short(vault)}</code>
-          <button className="ghost" onClick={() => navigator.clipboard?.writeText(location.href)}>Copy link</button>
+      <header className="scoreboard">
+        <span className={`badge s${v.status}`}>{expired ? "Time up" : STATUS_NAMES[v.status]}</span>
+        <div className="sb-pot">
+          <small>Prize pot</small>
+          <b key={pot} className="flash">{pot}<i> SOL</i></b>
         </div>
-        <div className="pot">
-          <div className="amount">{sol(Number(v.seedLamports.toString()) + Number(v.fees.toString()))}<small> SOL</small></div>
-          <div className="muted">pot · seed {sol(v.seedLamports)} + fees {sol(v.fees)}</div>
-        </div>
-        <div className="stats">
+        <div className="sb-stats">
+          <div className={urgent ? "urgent" : ""}><b>{v.status === Status.Active ? fmtTime(left) : "—"}</b><span>left</span></div>
           <div><b>{v.guesses}</b><span>guesses</span></div>
-          <div><b>{v.status === Status.Active ? `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}` : "—"}</b><span>left</span></div>
-          <div>
-            <b>{v.bestBlack}/{v.codeLen}</b>
-            <span>closest{v.guesses > 0 ? ` · ${short(v.bestBy)}` : ""}</span>
-          </div>
-          <div><b>{v.seatCount}/{MAX_SEATS}</b><span>crew</span></div>
+          <div title={v.guesses > 0 ? `Closest: ${short(v.bestBy)}` : ""}><b>{v.bestBlack}/{v.codeLen}</b><span>best match</span></div>
+          <div><b>{v.seatCount}/{MAX_SEATS}</b><span>players</span></div>
         </div>
-        <p className="muted">
-          {v.codeLen} symbols from {v.symbols} · first guess {sol(v.guessFee)} SOL, +{sol(v.feeStep)} each after · cracker keeps the pot less{" "}
-          {v.creatorBps / 100}% of fees
-        </p>
-      </section>
+        <CopyButton text={() => location.href} label="Invite a friend" className="alt" />
+      </header>
+      {v.status === Status.Active && <EnclaveBadge className="block" />}
 
-      {v.status === Status.Setup && (
-        <section className="card">
-          <p>The vault is opening: the rollup is asking the VRF for a code nobody will ever see.</p>
-          {isCreator && !v.vrfRequested && <button onClick={resume} disabled={!!busy}>{busy ?? "Resume setup"}</button>}
-        </section>
-      )}
+      <Board
+        v={v}
+        draft={draft}
+        setDraft={setDraft}
+        history={history}
+        credit={credit}
+        fee={fee}
+        guessesLeft={guessesLeft}
+        busy={busy}
+        ready={Date.now() - lastGuessAt.current >= GUESS_COOLDOWN_MS}
+        onGuess={submit}
+        gate={gate}
+        end={end}
+        reveal={revealed ? code : null}
+        outOfCredit={outOfCredit}
+      />
 
-      {final && (
-        <section className="card">
-          <h3>{v.status === Status.Cracked ? `Cracked by ${short(v.winner)}` : v.status === Status.Expired ? "Nobody cracked it" : "Called off"}</h3>
-          {v.status !== Status.Aborted && !onEr && (
-            <div className="code">{code.map((n, i) => <Peg key={i} n={n} size={36} />)}</div>
-          )}
-          {v.status !== Status.Aborted && onEr && <p className="muted">The code is revealed when the vault is paid out.</p>}
-          {!v.settled && (isCreator || mine) && wallet && (
-            <button onClick={settle} disabled={!!busy}>{busy ?? "Pay out"}</button>
-          )}
-          {v.settled && <p className="muted">Settled on-chain.</p>}
-        </section>
-      )}
-
-      {!final && v.status === Status.Active && wallet && !mine && (
-        <section className="card">
-          <h3>Join the crew</h3>
-          <p className="muted">Prepay guess credit. What you do not spend comes back when the vault ends.</p>
-          <label>Credit (SOL)<input value={deposit} onChange={(e) => setDeposit(e.target.value)} /></label>
-          <button onClick={join} disabled={!!busy || v.seatCount >= MAX_SEATS}>{busy ?? (v.seatCount >= MAX_SEATS ? "Crew is full" : "Take a seat")}</button>
-        </section>
-      )}
-
-      {!final && v.status === Status.Active && mine && seat && (
-        <section className="card">
-          <h3>Your guess</h3>
-          <div className="code">
-            {Array.from({ length: v.codeLen }, (_, i) =>
-              draft[i] !== undefined ? (
-                <button key={i} className="slot filled" onClick={() => setDraft(draft.filter((_, j) => j !== i))}><Peg n={draft[i]} size={36} /></button>
-              ) : (
-                <span key={i} className="slot" />
-              ),
-            )}
-          </div>
-          <div className="palette">
-            {Array.from({ length: v.symbols }, (_, n) => (
-              <button key={n} className="palette-peg" disabled={draft.length >= v.codeLen} onClick={() => setDraft([...draft, n])}>
-                <Peg n={n} size={34} />
-              </button>
-            ))}
-          </div>
-          <button onClick={submit} disabled={!!busy || draft.length !== v.codeLen || credit < Number(fee.toString()) || Date.now() - lastGuessAt.current < GUESS_COOLDOWN_MS}>
-            {busy ?? `Guess · ${sol(fee)} SOL`}
-          </button>
-          <p className="muted">Credit left {sol(credit)} SOL · {seat.guesses} guesses made</p>
-          <h4>Only you can read this</h4>
-          <ul className="history">
-            {orderedHistory(seat).map((h, i) => (
-              <li key={i}>
-                <span className="n">#{i + 1}</span>
-                <span className="code">{h.guess.slice(0, v.codeLen).map((n, j) => <Peg key={j} n={n} size={22} />)}</span>
-                <Feedback black={h.black} white={h.white} />
-              </li>
-            )).reverse()}
-          </ul>
-        </section>
-      )}
-
-      {!wallet && <p className="muted">Connect a wallet to join this heist.</p>}
       {error && <p className="error">{error}</p>}
+
+      <details className="meta">
+        <summary>Game details</summary>
+        <p className="muted">
+          <a className="inline" href={chain.explorer("address", vault.toBase58())} target="_blank" rel="noreferrer">{short(vault)} ↗</a> · {v.codeLen} slots, {v.symbols} kinds of drink ({codeSpace(v.symbols, v.codeLen).toLocaleString()} possible rows) · first guess {sol(v.guessFee)} SOL, +{sol(v.feeStep)} each after ·
+          host keeps {v.creatorBps / 100}% of fees if it is cracked · <a className="inline" href="#/how">Read the rules</a>
+        </p>
+      </details>
     </div>
   );
 }

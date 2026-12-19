@@ -53,7 +53,7 @@ pub const SECRET_SEED: &[u8] = b"secret";
 pub const SEAT_SEED: &[u8] = b"seat";
 
 /// Codes with fewer possibilities than this are rejected: a bot would crack them for free.
-pub const MIN_CODE_SPACE: u64 = 1_000;
+pub const MIN_CODE_SPACE: u64 = 300;
 /// The ER's default VRF queue (the one to use when the request itself runs inside the rollup).
 const DEFAULT_EPHEMERAL_QUEUE: Pubkey = pubkey!("5hBR571xnXppuCPveTrctfTU7tJLSN94nq7kv7FRK5Tc");
 const PROGRAM_IDENTITY: Pubkey = program_identity_pubkey(&crate::ID);
@@ -93,7 +93,9 @@ pub mod vault_heist {
         require!(p.seed_lamports > 0 && p.guess_fee > 0, HeistError::BadParams);
         require!(p.creator_bps <= MAX_CREATOR_BPS && p.consolation_bps <= MAX_CONSOLATION_BPS, HeistError::BadParams);
         require!((MIN_DURATION_SECS..=MAX_DURATION_SECS).contains(&p.duration_secs), HeistError::BadParams);
-        require!((p.symbols as u64).pow(p.code_len as u32) >= MIN_CODE_SPACE, HeistError::TooEasy);
+        // Every code uses each drink at most once, so there must be at least as many drinks as places.
+        require!(p.symbols >= p.code_len, HeistError::BadParams);
+        require!(scoring::code_space(p.symbols, p.code_len) >= MIN_CODE_SPACE, HeistError::TooEasy);
 
         let sys = ctx.accounts.system_program.key();
         let from = ctx.accounts.authority.to_account_info();

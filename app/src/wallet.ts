@@ -1,35 +1,10 @@
 // The player's real wallet (deposits + payouts) and the per-vault session key (in-vault actions).
-import { Keypair, LAMPORTS_PER_SOL, PublicKey, Transaction } from "@solana/web3.js";
+import { Keypair, LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
 import bs58 from "bs58";
 import type { Chain, WalletSigner } from "./chain";
 
-interface PhantomProvider {
-  isPhantom?: boolean;
-  publicKey: PublicKey | null;
-  connect(): Promise<{ publicKey: PublicKey }>;
-  signTransaction(tx: Transaction): Promise<Transaction>;
-}
-
-function phantom(): PhantomProvider | null {
-  const p = (window as any).phantom?.solana ?? (window as any).solana;
-  return p?.isPhantom ? p : null;
-}
-
-export const hasPhantom = () => phantom() !== null;
-
-/** Wallet apps' in-app browsers sometimes inject the provider a moment after the page loads. */
-export async function waitForPhantom(ms = 2500): Promise<boolean> {
-  const t0 = Date.now();
-  while (!hasPhantom() && Date.now() - t0 < ms) await new Promise((r) => setTimeout(r, 150));
-  return hasPhantom();
-}
-
-export async function connectPhantom(): Promise<WalletSigner> {
-  if (!(await waitForPhantom())) throw new Error("Phantom not found");
-  const p = phantom()!;
-  const { publicKey } = await p.connect();
-  return { publicKey, signTransaction: (tx) => p.signTransaction(tx) };
-}
+// Real wallets (Phantom, Solflare, Backpack, Android Mobile Wallet Adapter) come from the Solana
+// wallet adapter: see connect.tsx and main.tsx. This file only holds the test wallet and the keys.
 
 /** A throwaway keypair kept in sessionStorage: one per browser tab, so two tabs are two players.
  *  Local stack: it airdrops itself. Devnet (`?dev=1`, for testing): fund it from the CLI wallet. */
@@ -42,9 +17,15 @@ export async function devWallet(chain: Chain): Promise<WalletSigner> {
     kp = Keypair.generate();
     sessionStorage.setItem(key, bs58.encode(kp.secretKey));
   }
-  if (!chain.net.tee && (await chain.base.getBalance(kp.publicKey)) < LAMPORTS_PER_SOL) {
-    const sig = await chain.base.requestAirdrop(kp.publicKey, 5 * LAMPORTS_PER_SOL);
-    await chain.base.confirmTransaction(sig);
+  if ((await chain.base.getBalance(kp.publicKey)) < 0.3 * LAMPORTS_PER_SOL) {
+    try {
+      // The devnet faucet caps one request at 1 SOL and is sometimes rate limited.
+      const sig = await chain.base.requestAirdrop(kp.publicKey, (chain.net.tee ? 1 : 5) * LAMPORTS_PER_SOL);
+      await chain.base.confirmTransaction(sig);
+    } catch (e) {
+      // Local stack: this is fatal. Devnet: carry on, the header shows the address and balance so it can be funded.
+      if (!chain.net.tee) throw e;
+    }
   }
   return {
     publicKey: kp.publicKey,

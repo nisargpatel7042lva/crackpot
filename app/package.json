@@ -10,7 +10,11 @@
   "dependencies": {
     "@anchor-lang/core": "^1.1.2",
     "@magicblock-labs/ephemeral-rollups-sdk": "^0.18.0",
+    "@solana-mobile/wallet-standard-mobile": "^0.7.2",
+    "@solana/wallet-adapter-base": "^0.9.28",
+    "@solana/wallet-adapter-react": "^0.15.40",
     "@solana/web3.js": "^1.99.0",
+    "@vercel/analytics": "^2.0.1",
     "bn.js": "^5.2.5",
     "bs58": "^6.0.0",
     "buffer": "^6.0.3",

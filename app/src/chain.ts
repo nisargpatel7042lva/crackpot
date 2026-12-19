@@ -308,12 +308,22 @@ export class Chain {
       const err = (idl as any).errors?.find((x: any) => x.code === code);
       if (err) return err.msg;
     }
+    if (/simulation failed/i.test(raw) && !/Program log|custom program error/i.test(raw)) {
+      return "The network refused that transaction before running it, and gave no reason. It should not have been charged (check your credit). Wait a few seconds and try again; if it keeps happening, reload the page.";
+    }
     return raw;
   }
 
   // ---------- sending ----------
 
   private async sendBase(wallet: WalletSigner, ixs: TransactionInstruction[], extraSigners: Keypair[] = []): Promise<string> {
+    // An unfunded fee payer makes the network reject the transaction with no logs at all: say so plainly.
+    const bal = await this.base.getBalance(wallet.publicKey);
+    if (bal < 20_000) {
+      throw new Error(
+        `This wallet (${wallet.publicKey.toBase58()}) has ${(bal / 1e9).toFixed(3)} SOL on ${this.net.tee ? "devnet" : "the local network"}, so it cannot pay network fees. Add some SOL and try again.`,
+      );
+    }
     const tx = new Transaction().add(...ixs);
     tx.feePayer = wallet.publicKey;
     const { blockhash, lastValidBlockHeight } = await this.base.getLatestBlockhash();
@@ -340,14 +350,24 @@ export class Chain {
       tx.sign(session);
       return { tx, blockhash, lastValidBlockHeight };
     };
+    // A rejected send often hides its reason: pull the program logs out of the error when it has them.
+    const withLogs = async (e: unknown) => {
+      const logs: string[] | null = await (e as any)?.getLogs?.(conn).catch(() => null);
+      if (logs?.length) console.error("rollup tx logs:\n" + logs.join("\n"));
+      return logs?.length ? new Error(`${(e as Error).message}\n${logs.join("\n")}`) : e;
+    };
     let built = await build();
     let sig: string;
     try {
       sig = await conn.sendRawTransaction(built.tx.serialize(), { skipPreflight: true });
     } catch (e) {
-      if (!/blockhash not found/i.test((e as Error)?.message ?? "")) throw e;
+      if (!/blockhash not found/i.test((e as Error)?.message ?? "")) throw await withLogs(e);
       built = await build();
-      sig = await conn.sendRawTransaction(built.tx.serialize(), { skipPreflight: true });
+      try {
+        sig = await conn.sendRawTransaction(built.tx.serialize(), { skipPreflight: true });
+      } catch (e2) {
+        throw await withLogs(e2);
+      }
     }
     const res = await conn.confirmTransaction({ signature: sig, blockhash: built.blockhash, lastValidBlockHeight: built.lastValidBlockHeight }, "processed");
     if (res.value.err) throw new Error(`tx ${sig} failed: ${JSON.stringify(res.value.err)}`);
@@ -569,6 +589,18 @@ export class Chain {
       .remainingAccounts([...this.seatMetas(state), ...wallets])
       .instruction();
     return this.sendBase(wallet, [ix]);
+  }
+
+  /** The newest successful base transaction that touched a paid-out vault: its settlement. */
+  async settlementSignature(vault: PublicKey): Promise<string | null> {
+    const sigs = await this.base.getSignaturesForAddress(vault, { limit: 6 });
+    return sigs.find((s) => !s.err)?.signature ?? null;
+  }
+
+  /** Explorer link for a transaction or an account (guesses run inside the private rollup, so only base-layer activity appears there). */
+  explorer(kind: "tx" | "address", id: string): string {
+    const cluster = this.net.tee ? "devnet" : `custom&customUrl=${encodeURIComponent(this.net.base)}`;
+    return `https://explorer.solana.com/${kind}/${id}?cluster=${cluster}`;
   }
 
   /** Sends a session key's base balance (minus the fee) back to the wallet. */

@@ -34,14 +34,29 @@ pub fn guess_is_valid(guess: &[u8; MAX_CODE], len: usize, symbols: u8) -> bool {
         && guess[len..].iter().all(|&g| g == 0)
 }
 
-/// Turns 32 bytes of VRF output into a code. Two bytes per position, so the modulo bias for any
-/// `symbols <= 16` is below 0.03%.
+/// How many different codes exist when no symbol may repeat: symbols * (symbols-1) * ... for `len` places.
+/// Zero when there are fewer symbols than places.
+pub fn code_space(symbols: u8, len: u8) -> u64 {
+    if symbols < len {
+        return 0;
+    }
+    (0..len as u64).fold(1u64, |acc, k| acc.saturating_mul(symbols as u64 - k))
+}
+
+/// Turns 32 bytes of VRF output into a code in which every symbol appears at most once (a partial
+/// Fisher-Yates shuffle, so every ordering is equally likely). Two bytes per position, so the modulo
+/// bias for any `symbols <= 16` is below 0.03%. Needs `symbols >= len`; places beyond that stay 0.
 pub fn code_from_randomness(random: &[u8; 32], len: usize, symbols: u8) -> [u8; MAX_CODE] {
     let mut code = [0u8; MAX_CODE];
-    let symbols = symbols.max(1) as u16;
-    for i in 0..len.min(MAX_CODE) {
-        let v = u16::from_le_bytes([random[2 * i], random[2 * i + 1]]);
-        code[i] = (v % symbols) as u8;
+    let n = (symbols as usize).clamp(1, MAX_SYMBOLS as usize);
+    let mut pool = [0u8; MAX_SYMBOLS as usize];
+    for (i, p) in pool.iter_mut().enumerate().take(n) {
+        *p = i as u8;
+    }
+    for i in 0..len.min(MAX_CODE).min(n) {
+        let v = u16::from_le_bytes([random[2 * i], random[2 * i + 1]]) as usize;
+        pool.swap(i, i + v % (n - i));
+        code[i] = pool[i];
     }
     code
 }
@@ -104,13 +119,32 @@ mod tests {
             for (i, b) in r.iter_mut().enumerate() {
                 *b = seed.wrapping_mul(31).wrapping_add(i as u8 * 7);
             }
-            for symbols in 4..=MAX_SYMBOLS {
+            for symbols in 8..=MAX_SYMBOLS {
                 let c = code_from_randomness(&r, 8, symbols);
                 assert!(c.iter().all(|&s| s < symbols));
+                for i in 0..8 {
+                    for j in 0..i {
+                        assert_ne!(c[i], c[j], "no symbol repeats (seed {seed}, symbols {symbols})");
+                    }
+                }
                 let short = code_from_randomness(&r, 5, symbols);
                 assert!(short[5..].iter().all(|&s| s == 0), "unused tail stays zero");
             }
+            // As many places as symbols: the code must be a full permutation.
+            let full = code_from_randomness(&r, 6, 6);
+            let mut seen = [false; 6];
+            for &s in &full[..6] {
+                seen[s as usize] = true;
+            }
+            assert!(seen.iter().all(|&x| x), "6 places from 6 symbols uses each exactly once");
         }
+    }
+
+    #[test]
+    fn code_space_counts_codes_without_repeats() {
+        assert_eq!(code_space(6, 4), 360);
+        assert_eq!(code_space(8, 4), 1680);
+        assert_eq!(code_space(4, 5), 0, "not enough symbols");
     }
 
     #[test]

@@ -66,11 +66,19 @@ fn g(symbols: &[u8]) -> [u8; MAX_CODE] {
     out
 }
 
-/// VRF bytes that make `code_from_randomness` return exactly `code` (two bytes per position).
-fn randomness_for(code: &[u8]) -> [u8; 32] {
+/// VRF bytes that make `code_from_randomness` return exactly `code`. The program deals the code from
+/// a shuffled pool (two bytes per position), so replay the shuffle to find the byte that picks each symbol.
+fn randomness_for(code: &[u8], symbols: u8) -> [u8; 32] {
+    let n = symbols as usize;
+    let mut pool: Vec<u8> = (0..symbols).collect();
     let mut r = [0u8; 32];
     for (i, &c) in code.iter().enumerate() {
-        r[2 * i] = c;
+        let j = pool.iter().position(|&s| s == c).expect("code symbols are unique and in range");
+        assert!(j >= i, "code symbols must be unique");
+        let v = (j - i) as u16; // < n - i, so `v % (n - i)` is v
+        assert!((v as usize) < n - i);
+        r[2 * i..2 * i + 2].copy_from_slice(&v.to_le_bytes());
+        pool.swap(i, j);
     }
     r
 }
@@ -194,12 +202,13 @@ impl World {
 
     /// create + delegate + lock the secret + VRF, with the oracle answering `code`.
     fn open_with(&mut self, p: VaultParams, code: &[u8]) {
+        let symbols = p.symbols;
         self.create_vault_with(p).expect("create_vault");
         self.delegate_vault();
         self.init_vault_permission().expect("init_vault_permission");
         self.init_secret_permission().expect("init_secret_permission");
         self.request_secret().expect("request_secret");
-        self.svm.set_vrf_randomness(Some(randomness_for(code)));
+        self.svm.set_vrf_randomness(Some(randomness_for(code, symbols)));
         self.advance_slots(1);
     }
 
@@ -578,10 +587,11 @@ fn trivial_or_malformed_vaults_are_rejected() {
     let mut w = World::new();
     let mut easy = params();
     easy.code_len = 3;
-    easy.symbols = 4; // 64 combinations
+    easy.symbols = 4; // 24 codes when no drink repeats
     assert!(err_code(&w.create_vault_with(easy).unwrap_err(), HeistError::TooEasy));
 
     for bad in [
+        VaultParams { code_len: 5, symbols: 4, ..params() }, // fewer drinks than places: no repeat-free code exists
         VaultParams { code_len: 2, ..params() },
         VaultParams { symbols: 17, ..params() },
         VaultParams { guess_fee: 0, ..params() },
