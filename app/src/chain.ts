@@ -172,6 +172,40 @@ export const chainNow = () => Date.now() / 1000 + chainClock.skew;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Waits for a sent transaction by POLLING its status. `connection.confirmTransaction` waits on a
+ *  websocket, and a phone browser drops that socket while a wallet app is in front (Phantom, MWA).
+ *  After the user approves and comes back the promise never resolves and the page looks hung.
+ *  Polling survives that. It also re-broadcasts the same bytes now and then in case the first send
+ *  was dropped, which is safe: the signature is the same, so it can land only once. */
+async function confirmPoll(
+  conn: Connection,
+  sig: string,
+  o: { commitment: "processed" | "confirmed"; raw?: Uint8Array; lastValidBlockHeight?: number; timeoutMs?: number },
+): Promise<{ value: { err: unknown } }> {
+  const t0 = Date.now();
+  const limit = o.timeoutMs ?? 90_000;
+  let lastSend = t0;
+  for (let i = 0; ; i++) {
+    const st = (await conn.getSignatureStatuses([sig]).catch(() => null))?.value[0];
+    if (st) {
+      if (st.err) return { value: { err: st.err } };
+      if (o.commitment === "processed" || st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized") return { value: { err: null } };
+    }
+    if (Date.now() - t0 > limit) {
+      throw new Error(`The network has not confirmed the transaction yet (${sig}). It may still land: check the explorer, then try again if it did not.`);
+    }
+    if (o.lastValidBlockHeight && i % 3 === 2) {
+      const h = await conn.getBlockHeight().catch(() => 0);
+      if (h > o.lastValidBlockHeight) throw new Error("The transaction expired before it was confirmed (the wallet took too long). Nothing was charged. Please try again.");
+    }
+    if (o.raw && Date.now() - lastSend > 2500) {
+      lastSend = Date.now();
+      void conn.sendRawTransaction(o.raw, { skipPreflight: true }).catch(() => {});
+    }
+    await sleep(1000);
+  }
+}
+
 export class Chain {
   readonly base: Connection;
   readonly program: Program<VaultHeist>;
@@ -332,8 +366,9 @@ export class Chain {
     tx.recentBlockhash = blockhash;
     for (const k of extraSigners) tx.partialSign(k);
     const signed = await wallet.signTransaction(tx);
-    const sig = await this.base.sendRawTransaction(signed.serialize());
-    const res = await this.base.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight });
+    const raw = signed.serialize();
+    const sig = await this.base.sendRawTransaction(raw);
+    const res = await confirmPoll(this.base, sig, { commitment: "confirmed", raw, lastValidBlockHeight });
     if (res.value.err) throw new Error(`tx ${sig} failed: ${JSON.stringify(res.value.err)}`);
     return sig;
   }
@@ -378,7 +413,8 @@ export class Chain {
         throw await withLogs(e2);
       }
     }
-    const res = await conn.confirmTransaction({ signature: sig, blockhash: built.blockhash, lastValidBlockHeight: built.lastValidBlockHeight }, "processed");
+    // Rollup block heights are not comparable to the base chain's, so this one is bounded by time only.
+    const res = await confirmPoll(conn, sig, { commitment: "processed", timeoutMs: 45_000 });
     if (res.value.err) throw new Error(`tx ${sig} failed: ${JSON.stringify(res.value.err)}`);
     return sig;
   }
@@ -636,8 +672,9 @@ export class Chain {
     const { blockhash, lastValidBlockHeight } = await this.base.getLatestBlockhash();
     tx.recentBlockhash = blockhash;
     tx.sign(session);
-    const sig = await this.base.sendRawTransaction(tx.serialize());
-    await this.base.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight });
+    const raw = tx.serialize();
+    const sig = await this.base.sendRawTransaction(raw);
+    await confirmPoll(this.base, sig, { commitment: "confirmed", raw, lastValidBlockHeight });
     return sig;
   }
 }

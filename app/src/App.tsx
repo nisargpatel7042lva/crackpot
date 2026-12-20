@@ -1,4 +1,4 @@
-import { Keypair, PublicKey } from "@solana/web3.js";
+import { Keypair, PublicKey, Transaction } from "@solana/web3.js";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   GUESS_COOLDOWN_MS,
@@ -25,6 +25,22 @@ import { Home } from "./Home";
 import { HowToPlay } from "./How";
 import { Confetti, CopyButton, EnclaveBadge } from "./ui";
 import { devWallet, loadSetupKey, sessionKey } from "./wallet";
+
+/** How long the host has to press "Reveal & pay out" before their page does it for them, and when a player's page steps in. */
+const AUTO_HOST_MS = 5_000;
+const AUTO_PLAYER_MS = 7_000;
+
+/** The slice of a Wallet Standard wallet that we call directly (see the signer in App). */
+type StdWallet = {
+  accounts: readonly { address: string; chains: readonly string[] }[];
+  features: Record<
+    string,
+    | {
+        signTransaction(input: { account: unknown; chain: string; transaction: Uint8Array }): Promise<readonly { signedTransaction: Uint8Array }[]>;
+      }
+    | undefined
+  >;
+};
 
 /** Routes: #/v/<address> is a vault, #/how is the rules page, anything else is home. */
 function useRoute(): [string | null, "how" | "practice" | null, (v: string | null) => void] {
@@ -67,6 +83,8 @@ export default function App() {
   // address so effects that depend on `wallet` do not re-run on every render.
   const signRef = useRef(adapter.signTransaction);
   signRef.current = adapter.signTransaction;
+  const walletRef = useRef(adapter.wallet);
+  walletRef.current = adapter.wallet;
   const adapterKey = adapter.publicKey?.toBase58() ?? null;
   const adapterSigner = useMemo<WalletSigner | null>(
     () =>
@@ -74,6 +92,22 @@ export default function App() {
         ? {
             publicKey: adapter.publicKey,
             signTransaction: async (tx) => {
+              // The adapter's own signTransaction never says which network the transaction is for, so the
+              // wallet falls back to the network selected inside it. Phantom is on mainnet by default, where
+              // our devnet blockhash does not exist: "blockhash invalid / cannot be validated". Call the
+              // wallet's Wallet Standard signer directly and name the chain.
+              const std = (walletRef.current?.adapter as { wallet?: StdWallet } | undefined)?.wallet;
+              const feature = std?.features["solana:signTransaction"];
+              const account = std?.accounts.find((a) => a.address === adapterKey);
+              const chainId = net === "devnet" ? "solana:devnet" : "solana:localnet";
+              if (feature && account && account.chains.includes(chainId)) {
+                const [out] = await feature.signTransaction({
+                  account,
+                  chain: chainId,
+                  transaction: new Uint8Array(tx.serialize({ requireAllSignatures: false, verifySignatures: false })),
+                });
+                return Transaction.from(out.signedTransaction);
+              }
               const sign = signRef.current;
               if (!sign) throw new Error("This wallet cannot sign transactions. Try another wallet.");
               return sign(tx);
@@ -371,6 +405,32 @@ function VaultView({ wallet, vault }: { wallet: WalletSigner | null; vault: Publ
   }, [expired, lobbyOver, session, seat?.registered, isCreator, vault]);
   const [sureCancel, setSureCancel] = useState(false);
 
+  // Reveal and payout belong to the host. If the host does not press the button within AUTO_HOST_MS of the
+  // game ending, their page runs it by itself; a seated player's page steps in AUTO_PLAYER_MS after the end
+  // if the host is away. The program lets anyone call both steps, so this is only about who goes first.
+  const finalSeen = useRef<number | null>(null);
+  const autoTried = useRef(false);
+  const settleRef = useRef<() => void>(() => {});
+  const isOver = !!v && isFinal(v.status) && !v.settled;
+  useEffect(() => {
+    if (isOver) finalSeen.current ??= Date.now();
+    else {
+      finalSeen.current = null;
+      autoTried.current = false;
+    }
+  }, [isOver]);
+  const involved = isCreator || !!seat?.registered;
+  useEffect(() => {
+    if (!isOver || !wallet || !session || !involved || busy || autoTried.current) return;
+    const delay = isCreator ? AUTO_HOST_MS : AUTO_PLAYER_MS;
+    const wait = Math.max(0, delay - (Date.now() - (finalSeen.current ?? Date.now())));
+    const id = setTimeout(() => {
+      autoTried.current = true;
+      settleRef.current();
+    }, wait);
+    return () => clearTimeout(id);
+  }, [isOver, wallet, session, involved, busy, isCreator]);
+
   const act = async (label: string, f: () => Promise<unknown>) => {
     setBusy(label);
     setError(null);
@@ -417,12 +477,36 @@ function VaultView({ wallet, vault }: { wallet: WalletSigner | null; vault: Publ
       await chain.guess(session!, vault, wallet!.publicKey, draft);
       setDraft([]);
     });
+  // Who signs the base-layer payout: the host's setup key (funded at creation, same browser) or this
+  // seat's session key when it holds enough for the network fee, so the automatic run needs no wallet
+  // pop-up. Otherwise the connected wallet (it will ask).
+  const pickPayer = async (): Promise<WalletSigner> => {
+    const keys = [isCreator ? loadSetupKey(vault) : null, session].filter((k): k is Keypair => !!k);
+    for (const kp of keys) {
+      if ((await chain.base.getBalance(kp.publicKey).catch(() => 0)) >= 20_000) {
+        return { publicKey: kp.publicKey, signTransaction: async (tx) => (tx.partialSign(kp), tx) };
+      }
+    }
+    return wallet!;
+  };
   const settle = () =>
     act("Revealing the code and paying out…", async () => {
-      await chain.endVault(session!, vault, v);
+      try {
+        await chain.endVault(session!, vault, v);
+      } catch (e) {
+        // Another page may have got there first: that is fine once the vault is off the rollup.
+        const now = await chain.fetchVault(vault).catch(() => null);
+        if (!now || now.onEr) throw e;
+      }
       const landed = await chain.waitForBaseFinal(vault);
-      setSettleSig(await chain.settleVault(wallet!, vault, landed));
+      if (landed.settled) return;
+      setSettleSig(await chain.settleVault(await pickPayer(), vault, landed));
+      // Hand the host's leftover setup funds back to their wallet (best effort).
+      const setup = isCreator ? loadSetupKey(vault) : null;
+      if (setup) void chain.sweepSession(setup, wallet!.publicKey).catch(() => {});
     });
+  settleRef.current = settle;
+  const autoLeft = (ms: number) => Math.max(0, Math.ceil((ms - (Date.now() - (finalSeen.current ?? Date.now()))) / 1000));
   const resume = () =>
     act("Resuming setup…", async () => {
       const setup = loadSetupKey(vault);
@@ -511,11 +595,24 @@ function VaultView({ wallet, vault }: { wallet: WalletSigner | null; vault: Publ
       )}
       <h2>{iWon ? "You cracked it!" : v.status === Status.Cracked ? `${short(v.winner)} cracked it` : v.status === Status.Expired ? "Nobody cracked it" : "Nothing was played"}</h2>
       {v.status !== Status.Aborted && onEr && (
-        <p className="muted">The code is still behind the curtain. It is revealed when the game is paid out{mine || isCreator ? ": press the button." : ", which any player or the host can do."}</p>
+        <p className="muted">The code is still behind the curtain. The host reveals it and pays out. {autoTried.current || busy ? "" : "If they do not, it starts by itself in a few seconds."}</p>
       )}
-      {!v.settled && (isCreator || mine) && wallet && (
-        <button className="go" onClick={settle} disabled={!!busy}>{busy ?? (v.status === Status.Aborted ? "Collect" : "Reveal the code & pay out")}</button>
+      {!v.settled && isCreator && wallet && (
+        <>
+          <button className="go" onClick={settle} disabled={!!busy}>{busy ?? (v.status === Status.Aborted ? "Collect" : "Reveal the code & pay out")}</button>
+          {!busy && !autoTried.current && <p className="muted tiny">Press it now, or it runs by itself in {autoLeft(AUTO_HOST_MS)}s.</p>}
+        </>
       )}
+      {!v.settled && !isCreator && mine && wallet && (
+        busy ? (
+          <p className="muted"><b>{busy}</b></p>
+        ) : autoTried.current ? (
+          <button className="go" onClick={settle}>{v.status === Status.Aborted ? "Collect" : "Reveal the code & pay out"}</button>
+        ) : (
+          <p className="muted">Waiting for the host to reveal the code and pay out. If they are away it starts by itself in {autoLeft(AUTO_PLAYER_MS)}s.</p>
+        )
+      )}
+      {!v.settled && isCreator && !wallet && <p className="muted">Connect your wallet to reveal the code and pay out.</p>}
       {v.settled && (
         <>
           <p className="muted">Paid out on Solana. Anyone can check it on the explorer. Unspent credit went back to each player.</p>

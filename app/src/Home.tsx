@@ -1,5 +1,6 @@
 // The landing page: what the game is in ten seconds, a free way in, and joining or hosting a real game.
 import { useRef, useState, type CSSProperties } from "react";
+import type { PublicKey } from "@solana/web3.js";
 import type { CreateOpts, WalletSigner } from "./chain";
 import { useConnectSheet } from "./connect";
 import { DRINKS } from "./drinks";
@@ -35,26 +36,40 @@ export function Home({ wallet, open }: { wallet: WalletSigner | null; open: (vau
       symbols: f.symbols,
     };
     const setup = newSetupKey();
+    const made: { vault: PublicKey | null } = { vault: null };
     try {
-      const { vault } = await chain.createVault(wallet, setup, o, (v) => saveSetupKey(v, setup));
+      const { vault } = await chain.createVault(wallet, setup, o, (v) => {
+        made.vault = v;
+        saveSetupKey(v, setup);
+      });
       open(vault.toBase58());
     } catch (e) {
-      setError(chain.describeError(e));
+      // The wallet step can succeed and a later rollup step stall (slow network, phone switching apps).
+      // If the game already exists on-chain, take the host to it: its page has a "Resume setup" button
+      // and the setup key is saved in this browser, so nothing is lost and nothing needs paying twice.
+      const vault = made.vault;
+      const exists = vault ? await chain.fetchVault(vault).catch(() => null) : null;
+      if (vault && exists) open(vault.toBase58());
+      else setError(chain.describeError(e));
     } finally {
       setBusy(null);
     }
   };
 
-  // "Join a real game" in the hero: bring the join card into view and put the cursor in its box.
+  // The hero buttons "Join a real game" and "Host a game": bring that card into view, flash it, and put
+  // the cursor in its first box.
   const joinRef = useRef<HTMLElement>(null);
   const joinInput = useRef<HTMLInputElement>(null);
-  const [pinged, setPinged] = useState(false);
-  const goJoin = () => {
-    joinRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-    setPinged(true);
+  const hostRef = useRef<HTMLElement>(null);
+  const hostInput = useRef<HTMLInputElement>(null);
+  const [pinged, setPinged] = useState<"join" | "host" | null>(null);
+  const goTo = (which: "join" | "host") => {
+    // The host card is tall: line its top up with the screen so the heading and first box are what you see.
+    (which === "join" ? joinRef : hostRef).current?.scrollIntoView({ behavior: "smooth", block: which === "join" ? "center" : "start" });
+    setPinged(which);
     setTimeout(() => {
-      joinInput.current?.focus({ preventScroll: true });
-      setPinged(false);
+      (which === "join" ? joinInput : hostInput).current?.focus({ preventScroll: true });
+      setPinged(null);
     }, 700);
   };
 
@@ -75,7 +90,8 @@ export function Home({ wallet, open }: { wallet: WalletSigner | null; open: (vau
             A secret row of drinks is hidden where nobody can peek, not even the host. Guess the row, follow the hot and cold clues, and the first to nail it wins the whole pot.
           </p>
           <div className="cta">
-            <button className="btn play" onClick={goJoin}>Join a real game</button>
+            <button className="btn play" onClick={() => goTo("join")}>Join a real game</button>
+            <button className="btn" onClick={() => goTo("host")}>Host a game</button>
             <a className="btn alt" href="#/how">How it works</a>
           </div>
           <EnclaveBadge />
@@ -102,19 +118,19 @@ export function Home({ wallet, open }: { wallet: WalletSigner | null; open: (vau
       </section>
 
       <div className="rooms">
-        <section className={`card${pinged ? " ping" : ""}`} ref={joinRef}>
+        <section className={`card${pinged === "join" ? " ping" : ""}`} ref={joinRef}>
           <h2>Join a game</h2>
           <p className="muted">Got an invite link or a game address from a friend? Drop it here.</p>
           <input ref={joinInput} placeholder="Paste the game address" value={address} onChange={(e) => setAddress(e.target.value.trim().replace(/^.*#\/v\//, ""))} />
           <button disabled={!address} onClick={() => open(address)}>Open game</button>
         </section>
 
-        <section className="card">
+        <section className={`card${pinged === "host" ? " ping" : ""}`} ref={hostRef}>
           <h2>Host a game</h2>
           <p className="muted">You put up the prize. Players pay to guess and every guess grows the pot. You never see the code either.</p>
           <p className="muted">Your game opens in a lobby. The clock only starts when you press Start, so your friends can join first. If you change your mind you can call it off and everyone is refunded.</p>
           <div className="form">
-            <label>Prize you put up (SOL)<input value={f.seed} inputMode="decimal" onChange={set("seed")} /></label>
+            <label>Prize you put up (SOL)<input ref={hostInput} value={f.seed} inputMode="decimal" onChange={set("seed")} /></label>
             <label>First guess costs (SOL)<input value={f.fee} inputMode="decimal" onChange={set("fee")} /></label>
             <label>Game length (minutes)<input type="number" min={1} max={1440} value={f.minutes} onChange={set("minutes")} /></label>
           </div>
