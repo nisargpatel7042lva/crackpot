@@ -8,15 +8,29 @@
     <meta name="description" content="A hidden row of drinks, hot and cold clues, and a pot that grows with every guess. Crack the code first and the whole pot is yours. Play free, no wallet needed." />
     <link rel="icon" type="image/png" sizes="64x64" href="/favicon-64.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- link preview: shown when the site, or any game link (they all share this page), is pasted into chat or social apps -->
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Crackpot" />
     <meta property="og:url" content="https://playcrackpot.vercel.app/" />
     <meta property="og:title" content="Crackpot: crack the shelf, take the pot" />
-    <meta property="og:description" content="Guess the hidden row of drinks. Every wrong guess grows the pot. Play free in one tap." />
-    <meta property="og:image" content="https://playcrackpot.vercel.app/og.png" />
+    <meta property="og:description" content="Guess the hidden row of drinks. Every wrong guess grows the pot. Join the game and crack it first." />
+    <meta property="og:image" content="https://playcrackpot.vercel.app/og.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Crackpot: a shelf of colourful drinks, a cola can, beer bottle, blue can, green bottle and orange juice carton, with the line Crack the shelf. Take the pot." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Crackpot: crack the shelf, take the pot" />
-    <meta name="twitter:description" content="Guess the hidden row of drinks. Every wrong guess grows the pot. Play free in one tap." />
-    <meta name="twitter:image" content="https://playcrackpot.vercel.app/og.png" />
+    <meta name="twitter:description" content="Guess the hidden row of drinks. Every wrong guess grows the pot. Join the game and crack it first." />
+    <meta name="twitter:image" content="https://playcrackpot.vercel.app/og.jpg" />
+    <meta name="twitter:image:alt" content="Crackpot: a shelf of colourful drinks with the line Crack the shelf. Take the pot." />
+    <!-- the six drink photos are on the first screen: start fetching them before any script runs -->
+    <link rel="preload" as="image" type="image/webp" href="/drinks/red-cola-can.webp" fetchpriority="high" />
+    <link rel="preload" as="image" type="image/webp" href="/drinks/beer-bottle.webp" fetchpriority="high" />
+    <link rel="preload" as="image" type="image/webp" href="/drinks/blue-cola-can.webp" fetchpriority="high" />
+    <link rel="preload" as="image" type="image/webp" href="/drinks/coffee-cup.webp" fetchpriority="high" />
+    <link rel="preload" as="image" type="image/webp" href="/drinks/lemon-lime-bottle.webp" fetchpriority="high" />
+    <link rel="preload" as="image" type="image/webp" href="/drinks/orange-juice-carton.webp" fetchpriority="high" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

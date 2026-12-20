@@ -1,17 +1,18 @@
 // The code symbols: six easy-to-tell-apart drinks, each with its own silhouette AND colour.
 //
-// Each drink is a product photo from `public/drinks/<file>` (transparent PNG, 640px tall, the
-// object standing upright). If a file is ever missing, a drawn version is used instead.
+// Each drink is a product photo from `public/drinks/<file>` (transparent WebP, 360px tall, about
+// 10-20 KB each, the object standing upright). The files are preloaded in index.html so they are
+// already downloading before this script runs. If a file is ever missing, a drawn version is used.
 // `scale` sizes the drinks against each other so a cup does not tower over a can.
 import { useState } from "react";
 
 export const DRINKS = [
-  { name: "red cola can", file: "red-cola-can.png", scale: 0.86, sound: "can" },
-  { name: "beer bottle", file: "beer-bottle.png", scale: 1, sound: "glass" },
-  { name: "blue cola can", file: "blue-cola-can.png", scale: 0.86, sound: "can" },
-  { name: "coffee cup", file: "coffee-cup.png", scale: 0.78, sound: "cup" },
-  { name: "lemon-lime bottle", file: "lemon-lime-bottle.png", scale: 1, sound: "plastic" },
-  { name: "orange juice carton", file: "orange-juice-carton.png", scale: 0.92, sound: "cup" },
+  { name: "red cola can", file: "red-cola-can.webp", w: 168, scale: 0.86, sound: "can" },
+  { name: "beer bottle", file: "beer-bottle.webp", w: 88, scale: 1, sound: "glass" },
+  { name: "blue cola can", file: "blue-cola-can.webp", w: 148, scale: 0.86, sound: "can" },
+  { name: "coffee cup", file: "coffee-cup.webp", w: 218, scale: 0.78, sound: "cup" },
+  { name: "lemon-lime bottle", file: "lemon-lime-bottle.webp", w: 102, scale: 1, sound: "plastic" },
+  { name: "orange juice carton", file: "orange-juice-carton.webp", w: 120, scale: 0.92, sound: "cup" },
 ] as const;
 
 export type Sound = (typeof DRINKS)[number]["sound"];
@@ -145,9 +146,13 @@ export function Drink({ n, size = 36 }: { n: number; size?: number }) {
         className="drink photo"
         src={`/drinks/${d.file}`}
         alt={d.name}
+        width={Math.round((h * d.w) / 360)}
+        height={h}
         style={{ height: h, width: "auto", maxWidth: size }}
         draggable={false}
+        loading="eager"
         decoding="async"
+        fetchPriority="high"
         onError={() => {
           photoState.set(d.file, "bad");
           force((x) => x + 1);

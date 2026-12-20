@@ -1,5 +1,5 @@
 // The landing page: what the game is in ten seconds, a free way in, and joining or hosting a real game.
-import { useState, type CSSProperties } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import type { CreateOpts, WalletSigner } from "./chain";
 import { useConnectSheet } from "./connect";
 import { DRINKS } from "./drinks";
@@ -45,6 +45,19 @@ export function Home({ wallet, open }: { wallet: WalletSigner | null; open: (vau
     }
   };
 
+  // "Join a real game" in the hero: bring the join card into view and put the cursor in its box.
+  const joinRef = useRef<HTMLElement>(null);
+  const joinInput = useRef<HTMLInputElement>(null);
+  const [pinged, setPinged] = useState(false);
+  const goJoin = () => {
+    joinRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setPinged(true);
+    setTimeout(() => {
+      joinInput.current?.focus({ preventScroll: true });
+      setPinged(false);
+    }, 700);
+  };
+
   const space = codeSpace(f.symbols, f.codeLen);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: typeof f[k] === "number" ? +e.target.value : e.target.value });
 
@@ -62,7 +75,7 @@ export function Home({ wallet, open }: { wallet: WalletSigner | null; open: (vau
             A secret row of drinks is hidden where nobody can peek, not even the host. Guess the row, follow the hot and cold clues, and the first to nail it wins the whole pot.
           </p>
           <div className="cta">
-            <a className="btn play" href="#/practice">Play free now</a>
+            <button className="btn play" onClick={goJoin}>Join a real game</button>
             <a className="btn alt" href="#/how">How it works</a>
           </div>
           <EnclaveBadge />
@@ -89,10 +102,10 @@ export function Home({ wallet, open }: { wallet: WalletSigner | null; open: (vau
       </section>
 
       <div className="rooms">
-        <section className="card">
+        <section className={`card${pinged ? " ping" : ""}`} ref={joinRef}>
           <h2>Join a game</h2>
           <p className="muted">Got an invite link or a game address from a friend? Drop it here.</p>
-          <input placeholder="Paste the game address" value={address} onChange={(e) => setAddress(e.target.value.trim().replace(/^.*#\/v\//, ""))} />
+          <input ref={joinInput} placeholder="Paste the game address" value={address} onChange={(e) => setAddress(e.target.value.trim().replace(/^.*#\/v\//, ""))} />
           <button disabled={!address} onClick={() => open(address)}>Open game</button>
         </section>
 

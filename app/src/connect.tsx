@@ -4,12 +4,15 @@
 // parked in the middle of the game.
 import { WalletReadyState } from "@solana/wallet-adapter-base";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 const Ctx = createContext<{ open: () => void }>({ open: () => {} });
 /** Lets any screen ask for the wallet picker ("Connect wallet to guess"). */
 export const useConnectSheet = () => useContext(Ctx);
 export const ConnectProvider = Ctx.Provider;
+
+/** True when the picker is the bottom sheet (phones), false when it is the desktop dropdown. */
+const phoneSheet = () => window.matchMedia("(max-width: 639px)").matches;
 
 export const isMobileUA = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
@@ -47,6 +50,53 @@ export function ConnectSheet({
     return () => window.removeEventListener("keydown", on);
   }, [open, onClose]);
 
+  // On a phone the sheet is a modal: freeze the page behind it. Without this, dragging the sheet
+  // scrolls the page underneath, the browser toolbar slides in and out, and the whole layout jumps.
+  useEffect(() => {
+    if (!open || !phoneSheet()) return;
+    const y = window.scrollY;
+    const b = document.body;
+    const prev = { position: b.style.position, top: b.style.top, width: b.style.width };
+    b.style.position = "fixed";
+    b.style.top = `-${y}px`;
+    b.style.width = "100%";
+    return () => {
+      b.style.position = prev.position;
+      b.style.top = prev.top;
+      b.style.width = prev.width;
+      window.scrollTo(0, y);
+    };
+  }, [open]);
+
+  // Drag the handle down to dismiss. Dragging up does nothing: the sheet never leaves the bottom edge.
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ y0: number; dy: number } | null>(null);
+  const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!phoneSheet() || !sheetRef.current) return;
+    drag.current = { y0: e.clientY, dy: 0 };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    sheetRef.current.style.animation = "none";
+    sheetRef.current.style.transition = "none";
+  };
+  const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!drag.current || !sheetRef.current) return;
+    drag.current.dy = Math.max(0, e.clientY - drag.current.y0);
+    sheetRef.current.style.transform = `translateY(${drag.current.dy}px)`;
+  };
+  const onUp = () => {
+    const el = sheetRef.current;
+    if (!drag.current || !el) return;
+    const { dy } = drag.current;
+    drag.current = null;
+    el.style.transition = "transform 0.2s ease";
+    if (dy > 80) {
+      el.style.transform = "translateY(105%)";
+      setTimeout(onClose, 190);
+    } else {
+      el.style.transform = "";
+    }
+  };
+
   // Close itself once the connection lands.
   useEffect(() => {
     if (open && picked && connected) {
@@ -63,8 +113,10 @@ export function ConnectSheet({
   return (
     <>
       <div className="wbackdrop" onClick={onClose} />
-      <div className="wsheet" role="dialog" aria-label={address ? "Your wallet" : "Connect a wallet"}>
-        <span className="grab" aria-hidden="true" />
+      <div className="wsheet" ref={sheetRef} role="dialog" aria-label={address ? "Your wallet" : "Connect a wallet"}>
+        <div className="grabzone" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} aria-hidden="true">
+          <span className="grab" />
+        </div>
         {address ? (
           <>
             <h3>{devActive ? "Dev wallet" : "Wallet connected"}</h3>

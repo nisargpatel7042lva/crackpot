@@ -53,7 +53,7 @@ main { display: flex; flex-direction: column; gap: 22px; }
 
 /* ---------------------------------------------------------------- buttons and fields */
 
-button, .btn {
+button, .btn, a.wopt {
   font: inherit;
   font-weight: 700;
   cursor: pointer;
@@ -71,8 +71,8 @@ button, .btn {
   text-decoration: none;
   transition: transform 0.12s var(--ease), box-shadow 0.12s var(--ease), background 0.15s;
 }
-button:hover:not(:disabled), .btn:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--ink); }
-button:active:not(:disabled), .btn:active { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--ink); }
+button:hover:not(:disabled), .btn:hover, a.wopt:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--ink); }
+button:active:not(:disabled), .btn:active, a.wopt:active { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--ink); }
 button:disabled { cursor: not-allowed; opacity: 0.5; box-shadow: none; }
 
 .btn.play, button.go { background: var(--red); color: #fff; font-size: 18px; min-height: 54px; box-shadow: var(--shadow); }
@@ -195,6 +195,8 @@ button.who { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-s
 
 .rooms { display: grid; grid-template-columns: 1fr 1.25fr; align-items: start; gap: 16px; }
 .card { display: flex; flex-direction: column; gap: 12px; padding: 18px; background: var(--paper); border: var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.card.ping { animation: ping 0.7s var(--ease); }
+@keyframes ping { 40% { transform: translate(-3px, -3px) scale(1.015); box-shadow: 0 0 0 7px var(--yellow), var(--shadow); } }
 .card h2 { font-size: 26px; }
 .form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .form label:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
@@ -525,7 +527,7 @@ button.slot.filled:active:not(:disabled) { transform: translateY(-2px); }
 
 /* ---------------------------------------------------------------- wallet sheet: bottom sheet on phones, dropdown on desktop */
 
-.wbackdrop { position: fixed; inset: 0; z-index: 90; background: rgba(27, 20, 16, 0.45); animation: fade 0.2s; }
+.wbackdrop { position: fixed; inset: 0; z-index: 90; background: rgba(27, 20, 16, 0.45); animation: fade 0.2s; touch-action: none; overscroll-behavior: contain; }
 .wsheet {
   position: fixed;
   z-index: 91;
@@ -536,7 +538,10 @@ button.slot.filled:active:not(:disabled) { transform: translateY(-2px); }
   flex-direction: column;
   gap: 10px;
   max-height: 86vh;
+  max-height: 86dvh; /* the visible height, so the sheet never grows when the browser toolbar hides */
   overflow: auto;
+  overscroll-behavior: contain; /* a drag inside the sheet never scrolls the page behind it */
+  touch-action: pan-y;
   padding: 12px 16px calc(18px + env(safe-area-inset-bottom));
   background: var(--paper);
   border: 3px solid var(--ink);
@@ -544,12 +549,13 @@ button.slot.filled:active:not(:disabled) { transform: translateY(-2px); }
   border-radius: 24px 24px 0 0;
   animation: sheetup 0.3s var(--ease);
 }
-.wsheet .grab { align-self: center; width: 42px; height: 5px; border-radius: 3px; background: var(--ink); opacity: 0.25; }
+.wsheet .grabzone { align-self: stretch; display: flex; justify-content: center; margin: -6px -16px 0; padding: 10px 0 12px; cursor: grab; touch-action: none; }
+.wsheet .grab { width: 42px; height: 5px; border-radius: 3px; background: var(--ink); opacity: 0.25; }
 .wsheet h3 { font-size: 26px; }
 .wsheet p { font-size: 14px; }
 .wsheet .addr { display: block; padding: 9px 10px; font-size: 12px; background: #fff; border: 2px solid var(--ink); border-radius: 10px; word-break: break-all; }
 .wlist { display: flex; flex-direction: column; gap: 8px; }
-.wopt { justify-content: flex-start; width: 100%; min-height: 54px; padding: 12px 14px; text-align: left; background: #fff; border-radius: 16px; }
+.wopt, a.wopt { justify-content: flex-start; width: 100%; min-height: 54px; padding: 12px 14px; text-align: left; background: #fff; border-radius: 16px; }
 .wopt img { border-radius: 8px; }
 .wopt small { margin-left: auto; font-weight: 600; font-size: 12px; color: var(--muted); }
 .wopt.ghosty { background: transparent; border-style: dashed; box-shadow: none; }
@@ -560,7 +566,7 @@ button.slot.filled:active:not(:disabled) { transform: translateY(-2px); }
 @media (min-width: 640px) {
   .wbackdrop { background: transparent; }
   .wsheet { left: auto; right: max(16px, calc((100vw - 780px) / 2)); top: 70px; bottom: auto; width: 350px; padding-bottom: 16px; border-bottom: 3px solid var(--ink); border-radius: 18px; box-shadow: var(--shadow); animation: dropdown 0.2s var(--ease); }
-  .wsheet .grab { display: none; }
+  .wsheet .grabzone { display: none; }
 }
 
 /* ---------------------------------------------------------------- phones */
