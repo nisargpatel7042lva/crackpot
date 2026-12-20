@@ -557,6 +557,8 @@ button.slot.filled:active:not(:disabled) { transform: translateY(-2px); }
 .wsheet .addr { display: block; padding: 9px 10px; font-size: 12px; background: #fff; border: 2px solid var(--ink); border-radius: 10px; word-break: break-all; }
 .wlist { display: flex; flex-direction: column; gap: 8px; }
 .wopt, a.wopt { justify-content: flex-start; width: 100%; min-height: 54px; padding: 12px 14px; text-align: left; background: #fff; border-radius: 16px; }
+.wopt.rec, a.wopt.rec { background: var(--yellow); }
+.wopt.rec small { color: var(--ink); }
 .wopt img { border-radius: 8px; }
 .wopt small { margin-left: auto; font-weight: 600; font-size: 12px; color: var(--muted); }
 .wopt.ghosty { background: transparent; border-style: dashed; box-shadow: none; }

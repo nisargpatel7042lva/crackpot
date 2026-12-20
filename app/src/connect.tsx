@@ -110,6 +110,12 @@ export function ConnectSheet({
 
   const usable = wallets.filter((w) => w.readyState === WalletReadyState.Installed || w.readyState === WalletReadyState.Loadable);
   const mobile = isMobileUA();
+  // On a phone, outside a wallet's own browser, the reliable way in is to reopen this page inside the wallet
+  // app, where the wallet is built in and signing is a normal pop-up. Offer that first. (Inside Phantom's
+  // browser the wallet is already detected, so these links disappear.)
+  // The Android Mobile Wallet Adapter also reports itself as installed, so it does not count as a wallet browser.
+  const inWalletBrowser = usable.some((w) => w.readyState === WalletReadyState.Installed && !/mobile wallet adapter/i.test(w.adapter.name));
+  const showLinks = mobile && !inWalletBrowser;
 
   return (
     <>
@@ -154,6 +160,18 @@ export function ConnectSheet({
               </p>
             )}
             <div className="wlist">
+              {showLinks && (
+                <>
+                  <a className="wopt rec" href={inPhantom()}>
+                    <span>Open in Phantom</span>
+                    <small>Recommended: opens this page inside the app</small>
+                  </a>
+                  <a className="wopt" href={inSolflare()}>
+                    <span>Open in Solflare</span>
+                    <small>Opens this page inside the app</small>
+                  </a>
+                </>
+              )}
               {usable.map((w) => (
                 <button
                   key={w.adapter.name}
@@ -169,18 +187,6 @@ export function ConnectSheet({
                   <small>{picked === w.adapter.name && connecting ? "Check your wallet…" : w.readyState === WalletReadyState.Loadable ? "On this phone" : "Detected"}</small>
                 </button>
               ))}
-              {usable.length === 0 && mobile && (
-                <>
-                  <a className="wopt" href={inPhantom()}>
-                    <span>Open in Phantom</span>
-                    <small>Opens this page inside the app</small>
-                  </a>
-                  <a className="wopt" href={inSolflare()}>
-                    <span>Open in Solflare</span>
-                    <small>Opens this page inside the app</small>
-                  </a>
-                </>
-              )}
               {usable.length === 0 && !mobile && (
                 <a className="wopt" href="https://phantom.app/download" target="_blank" rel="noreferrer">
                   <span>Get a Solana wallet</span>
@@ -200,7 +206,7 @@ export function ConnectSheet({
                 </button>
               )}
             </div>
-            {usable.length === 0 && mobile && <p className="muted tiny">Already have a wallet app? Open this link inside its built-in browser and it connects in one tap.</p>}
+            {showLinks && <p className="muted tiny">Already have a wallet app? Open this link inside its built-in browser and it connects in one tap.</p>}
           </>
         )}
       </div>
