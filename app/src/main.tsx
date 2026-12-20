@@ -18,7 +18,8 @@ inject();
 // It only activates on Android Chrome over https, so on desktop and iOS it simply does nothing.
 try {
   registerMwa({
-    appIdentity: { name: "Crackpot", uri: location.origin },
+    // The icon path is relative to uri. Without one the wallet shows a blank, "unverified" app.
+    appIdentity: { name: "Crackpot", uri: location.origin, icon: "apple-touch-icon.png" },
     authorizationCache: createDefaultAuthorizationCache(),
     chains: ["solana:devnet"],
     chainSelector: createDefaultChainSelector(),

@@ -4,6 +4,7 @@
 // parked in the middle of the game.
 import { WalletReadyState } from "@solana/wallet-adapter-base";
 import { useWallet } from "@solana/wallet-adapter-react";
+import { net } from "./env";
 import { createContext, useContext, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 const Ctx = createContext<{ open: () => void }>({ open: () => {} });
@@ -147,6 +148,11 @@ export function ConnectSheet({
           <>
             <h3>Connect a wallet</h3>
             <p className="muted">Your wallet pays your guess credit and gets your winnings. Nothing is spent until you take a seat.</p>
+            {net === "devnet" && (
+              <p className="devnote">
+                <b>Test coins only.</b> This game runs on Solana devnet. In Phantom, first open Settings → Developer Settings → turn on <b>Testnet Mode</b> and pick <b>Solana Devnet</b>, or it will refuse to sign.
+              </p>
+            )}
             <div className="wlist">
               {usable.map((w) => (
                 <button

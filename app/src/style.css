@@ -553,6 +553,7 @@ button.slot.filled:active:not(:disabled) { transform: translateY(-2px); }
 .wsheet .grab { width: 42px; height: 5px; border-radius: 3px; background: var(--ink); opacity: 0.25; }
 .wsheet h3 { font-size: 26px; }
 .wsheet p { font-size: 14px; }
+.wsheet .devnote { padding: 9px 12px; font-size: 13px; line-height: 1.4; background: #fff6d6; border: 2px dashed var(--ink); border-radius: 12px; }
 .wsheet .addr { display: block; padding: 9px 10px; font-size: 12px; background: #fff; border: 2px solid var(--ink); border-radius: 10px; word-break: break-all; }
 .wlist { display: flex; flex-direction: column; gap: 8px; }
 .wopt, a.wopt { justify-content: flex-start; width: 100%; min-height: 54px; padding: 12px 14px; text-align: left; background: #fff; border-radius: 16px; }

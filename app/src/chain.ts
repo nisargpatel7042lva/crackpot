@@ -172,6 +172,10 @@ export const chainNow = () => Date.now() / 1000 + chainClock.skew;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** What to tell someone whose wallet refused a devnet transaction without a prompt. */
+export const WALLET_NETWORK_HINT =
+  "Your wallet is probably set to the real Solana network, but this game runs on devnet (test coins). In Phantom: open the menu, go to Settings, then Developer Settings, turn on Testnet Mode and choose Solana Devnet. Then reload this page and try again.";
+
 /** Waits for a sent transaction by POLLING its status. `connection.confirmTransaction` waits on a
  *  websocket, and a phone browser drops that socket while a wallet app is in front (Phantom, MWA).
  *  After the user approves and comes back the promise never resolves and the page looks hung.
@@ -346,6 +350,19 @@ export class Chain {
     }
     if (/simulation failed/i.test(raw) && !/Program log|custom program error/i.test(raw)) {
       return "The network refused that transaction before running it, and gave no reason. It should not have been charged (check your credit). Wait a few seconds and try again; if it keeps happening, reload the page.";
+    }
+    // Wallet-side refusals. Phantom checks a transaction against the network selected INSIDE Phantom (mainnet
+    // unless Testnet Mode is on), and this game runs on devnet, so it refuses with a blockhash error or just
+    // closes without a prompt. Say what to change instead of showing the raw message.
+    const name = (e as Error)?.name ?? "";
+    if (!/Program log|custom program error/i.test(raw)) {
+      if (/blockhash|could not be validated|unable to validate|failed to validate/i.test(raw)) return WALLET_NETWORK_HINT;
+      if (/user (rejected|declined|denied|cancel)|declined|rejected the request|request.*(rejected|cancel)|cancell?ed by (the )?user/i.test(raw)) {
+        return "You cancelled it in your wallet. Nothing was sent and nothing was charged.";
+      }
+      if (/SolanaMobileWalletAdapter|ERROR_(SESSION|NOT_SIGNED|AUTHORIZATION|ATTEST)/i.test(name + raw)) {
+        return `The wallet app closed without signing${raw ? ` (${raw.slice(0, 120)})` : ""}. ${WALLET_NETWORK_HINT}`;
+      }
     }
     return raw;
   }
