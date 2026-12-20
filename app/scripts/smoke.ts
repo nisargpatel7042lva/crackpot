@@ -26,6 +26,8 @@ async function main() {
   // run is gone, but expiring, ending and settling need no seat key, so the wallet key stands in.
   let vault: PublicKey;
   let session: Keypair;
+  /** SMOKE_CANCEL=1: the host calls the lobby off instead of starting it; the refund is checked at the end. */
+  let cancelled = false;
   if (process.env.SMOKE_RESUME) {
     vault = new PublicKey(process.env.SMOKE_RESUME);
     session = kp;
@@ -46,12 +48,33 @@ async function main() {
     step(`vault ${vault.toBase58()} created, waiting for VRF`);
     await chain.syncClock();
     const v = await chain.waitForActive(vault);
-    step(`active, expires in ${(Number(v.expiresAt.toString()) - Date.now() / 1000).toFixed(0)}s`);
+    step(`opened with status ${v.status} (Lobby=${Status.Lobby}); lobby closes in ${(Number(v.expiresAt.toString()) - Date.now() / 1000).toFixed(0)}s`);
+    if (v.status !== Status.Lobby) throw new Error("the vault should open in the lobby, with the clock stopped");
 
     session = Keypair.generate();
     step("joining");
     await chain.joinVault(wallet, session, vault, 0.02 * L);
-    step("seat registered; guessing");
+    step("seat registered in the lobby");
+    const refused = await chain.guess(session, vault, kp.publicKey, [0, 1, 2, 3]).then(() => false, () => true);
+    step(`guess in the lobby refused: ${refused}`);
+    if (!refused) throw new Error("a guess went through before the host started the game");
+
+    if (process.env.SMOKE_CANCEL) {
+      await chain.abortGame(session, vault, wallet);
+      const called = (await chain.fetchVault(vault))!.state;
+      step(`host called it off: status ${called.status} (Aborted=${Status.Aborted})`);
+      if (called.status !== Status.Aborted) throw new Error("the lobby was not called off");
+      cancelled = true;
+    } else {
+      await sleep(5000); // the lobby has no clock: waiting costs nothing
+      await chain.startGame(session, vault, wallet);
+      const started = (await chain.fetchVault(vault))!.state;
+      step(`host started it: status ${started.status} (Active=${Status.Active}); expires in ${(Number(started.expiresAt.toString()) - Date.now() / 1000).toFixed(0)}s`);
+      if (started.status !== Status.Active) throw new Error("the game did not start");
+    }
+  }
+  if (!cancelled && !process.env.SMOKE_RESUME) {
+    step("guessing");
     await chain.guess(session, vault, kp.publicKey, [0, 1, 2, 3]);
     await sleep(2000); // 36-slot cooldown
     await chain.guess(session, vault, kp.publicKey, [3, 3, 4, 4]);
@@ -66,13 +89,15 @@ async function main() {
     step(`seat read as a stranger: ${stranger ? "READABLE (BAD)" : "hidden"}`);
   }
 
-  step("waiting for the clock");
-  for (;;) {
-    const cur = (await chain.fetchVault(vault))!.state;
-    if (Date.now() / 1000 + (await chain.syncClock()) >= Number(cur.expiresAt.toString())) break;
-    await new Promise((r) => setTimeout(r, 3000));
+  if (!cancelled) {
+    step("waiting for the clock");
+    for (;;) {
+      const cur = (await chain.fetchVault(vault))!.state;
+      if (Date.now() / 1000 + (await chain.syncClock()) >= Number(cur.expiresAt.toString())) break;
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+    await chain.expire(session, vault);
   }
-  await chain.expire(session, vault);
   const ended = (await chain.fetchVault(vault))!.state;
   step(`status after expire: ${ended.status} (Expired=${Status.Expired}, Cracked=${Status.Cracked})`);
   await chain.endVault(session, vault, ended);

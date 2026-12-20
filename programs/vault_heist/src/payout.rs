@@ -49,7 +49,7 @@ pub fn payouts(
             Payout { winner: 0, creator: pot.checked_sub(consolation)?, consolation }
         }
         VaultStatus::Aborted => Payout { winner: 0, creator: pot, consolation: 0 },
-        VaultStatus::Setup | VaultStatus::Active => return None,
+        VaultStatus::Setup | VaultStatus::Lobby | VaultStatus::Active => return None,
     };
     debug_assert_eq!(p.total(), Some(pot));
     Some(p)
@@ -93,6 +93,7 @@ mod tests {
     fn open_vaults_pay_nothing() {
         assert_eq!(payouts(VaultStatus::Setup, SOL, 0, 0, 0, false), None);
         assert_eq!(payouts(VaultStatus::Active, SOL, 5, 0, 0, false), None);
+        assert_eq!(payouts(VaultStatus::Lobby, SOL, 0, 0, 0, false), None);
     }
 
     #[test]

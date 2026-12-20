@@ -25,6 +25,9 @@ pub const SESSION_TOPUP: u64 = 4_000_000;
 pub const GUESS_COOLDOWN_SLOTS: u64 = 36;
 /// If the VRF has not answered this long after it was requested, anyone can abort the vault.
 pub const SETUP_TIMEOUT_SECS: i64 = 180;
+/// How long a lobby waits for the host to press Start. After this anyone can call the game off,
+/// and every seat gets its credit back, so a vanished host can never trap a player's money.
+pub const LOBBY_TIMEOUT_SECS: i64 = 3_600;
 
 pub const NOT_SEATED: u8 = u8::MAX;
 
@@ -41,6 +44,9 @@ pub enum VaultStatus {
     Expired = 3,
     /// The vault never opened (VRF failed or the creator called it off).
     Aborted = 4,
+    /// The secret exists but the clock has not started: players join, the host presses Start.
+    /// `expires_at` holds the lobby deadline until then. Appended so older values keep their meaning.
+    Lobby = 5,
 }
 
 impl VaultStatus {
@@ -51,6 +57,7 @@ impl VaultStatus {
             2 => Some(Self::Cracked),
             3 => Some(Self::Expired),
             4 => Some(Self::Aborted),
+            5 => Some(Self::Lobby),
             _ => None,
         }
     }
@@ -79,7 +86,8 @@ pub struct Vault {
     pub consolation_bps: u16,
     pub duration_secs: u32,
     pub created_at: i64,
-    /// Set when the secret lands; guessing closes at this time.
+    /// While Active: when guessing closes (set by `start_game`). While in the Lobby: the deadline
+    /// after which anyone may call the game off.
     pub expires_at: i64,
     pub vrf_requested: bool,
     pub vrf_requested_at: i64,

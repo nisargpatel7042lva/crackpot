@@ -74,9 +74,11 @@ export const MAX_SEATS = 8;
 export const HISTORY = 16;
 export const SESSION_TOPUP = 4_000_000;
 export const GUESS_COOLDOWN_MS = 420;
-export const Status = { Setup: 0, Active: 1, Cracked: 2, Expired: 3, Aborted: 4 } as const;
-export const STATUS_NAMES = ["Opening", "Live", "Cracked", "Expired", "Aborted"];
-export const isFinal = (s: number) => s >= Status.Cracked;
+export const Status = { Setup: 0, Active: 1, Cracked: 2, Expired: 3, Aborted: 4, Lobby: 5 } as const;
+export const STATUS_NAMES = ["Opening", "Live", "Cracked", "Expired", "Called off", "Lobby"];
+export const isFinal = (s: number) => s === Status.Cracked || s === Status.Expired || s === Status.Aborted;
+/** How long a lobby waits for the host to press Start (mirrors LOBBY_TIMEOUT_SECS in state.rs). */
+export const LOBBY_TIMEOUT_SECS = 3_600;
 
 export interface VaultState {
   creator: PublicKey;
@@ -339,15 +341,22 @@ export class Chain {
   /** Rollup transactions: signed and fee-paid by the session key. Rollup blockhashes change
    *  slowly, so two identical calls would serialize to the same bytes and the second would be
    *  dropped as "already processed"; a rotating compute-unit limit makes each one unique. */
-  private async sendEr(session: Keypair, ixs: TransactionInstruction[]): Promise<string> {
+  private async sendEr(session: Keypair, ixs: TransactionInstruction[], asWallet?: WalletSigner): Promise<string> {
     const conn = await this.er(session);
     const build = async () => {
       const nonce = ComputeBudgetProgram.setComputeUnitLimit({ units: 150_000 + (this.erNonce++ % 50_000) });
       const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash();
-      const tx = new Transaction().add(nonce, ...ixs);
-      tx.feePayer = session.publicKey;
+      let tx = new Transaction().add(nonce, ...ixs);
       tx.recentBlockhash = blockhash;
-      tx.sign(session);
+      if (asWallet) {
+        // The host's wallet signs and pays (its signature is what authorises Start and Cancel). The
+        // session key only authenticates the rollup connection.
+        tx.feePayer = asWallet.publicKey;
+        tx = await asWallet.signTransaction(tx);
+      } else {
+        tx.feePayer = session.publicKey;
+        tx.sign(session);
+      }
       return { tx, blockhash, lastValidBlockHeight };
     };
     // A rejected send often hides its reason: pull the program logs out of the error when it has them.
@@ -468,12 +477,12 @@ export class Chain {
     await this.retryEr(() => this.sendEr(setup, [request]), "request secret");
   }
 
-  /** Waits for the VRF callback to open the vault. */
+  /** Waits for the VRF callback to open the vault (it opens in the lobby; the host starts the clock). */
   async waitForActive(vault: PublicKey, timeoutMs = 60_000): Promise<VaultState> {
     const t0 = Date.now();
     for (;;) {
       const v = await this.fetchVault(vault).catch(() => null);
-      if (v && v.state.status >= Status.Active) return v.state;
+      if (v && v.state.status !== Status.Setup) return v.state;
       if (Date.now() - t0 > timeoutMs) throw new Error("timed out waiting for the VRF to open the vault");
       await sleep(500);
     }
@@ -533,6 +542,20 @@ export class Chain {
   async expire(session: Keypair, vault: PublicKey): Promise<string> {
     const ix = await this.program.methods.expireVault().accountsPartial({ vault }).instruction();
     return this.sendEr(session, [ix]);
+  }
+
+  /** Host (the creator's wallet): ends the lobby and starts the clock. One wallet approval. Also hands
+   *  the clock to the rollup's crank (best effort; clients still close an expired game themselves). */
+  async startGame(session: Keypair, vault: PublicKey, wallet: WalletSigner): Promise<void> {
+    const ix = await this.program.methods.startGame().accountsPartial({ creator: wallet.publicKey, vault }).instruction();
+    await this.sendEr(session, [ix], wallet);
+    await this.scheduleExpiry(session, vault).catch(() => {});
+  }
+
+  /** Host: calls off a game that has not started. Everyone's credit and the seed are refunded at payout. */
+  async abortGame(session: Keypair, vault: PublicKey, wallet: WalletSigner): Promise<void> {
+    const ix = await this.program.methods.abortVault().accountsPartial({ creator: wallet.publicKey, vault }).instruction();
+    await this.sendEr(session, [ix], wallet);
   }
 
   /** Hands the clock to the rollup's scheduler (a crank). A bonus: clients still call `expire`. */

@@ -23,7 +23,8 @@ use {
     vault_heist::{
         accounts as acc, instruction as ixs,
         state::{
-            Seat, Vault, VaultStatus, GUESS_COOLDOWN_SLOTS, MAX_CODE, MAX_SEATS, NOT_SEATED, SESSION_TOPUP,
+            Seat, Vault, VaultStatus, GUESS_COOLDOWN_SLOTS, LOBBY_TIMEOUT_SECS, MAX_CODE, MAX_SEATS, NOT_SEATED,
+            SESSION_TOPUP,
         },
         HeistError, VaultParams, SEAT_SEED, SECRET_SEED, VAULT_SEED,
     },
@@ -200,8 +201,9 @@ impl World {
         self.send(Ephemeral, &[&c], i)
     }
 
-    /// create + delegate + lock the secret + VRF, with the oracle answering `code`.
-    fn open_with(&mut self, p: VaultParams, code: &[u8]) {
+    /// create + delegate + lock the secret + VRF, with the oracle answering `code`. Leaves the game in
+    /// the LOBBY: the secret exists, the clock does not run.
+    fn open_lobby_with(&mut self, p: VaultParams, code: &[u8]) {
         let symbols = p.symbols;
         self.create_vault_with(p).expect("create_vault");
         self.delegate_vault();
@@ -210,11 +212,35 @@ impl World {
         self.request_secret().expect("request_secret");
         self.svm.set_vrf_randomness(Some(randomness_for(code, symbols)));
         self.advance_slots(1);
+        assert_eq!(self.vault_state(Ephemeral).status, VaultStatus::Lobby as u8, "VRF callback opened the lobby");
+    }
+
+    fn open_lobby(&mut self) {
+        self.open_lobby_with(params(), &CODE);
+    }
+
+    /// The lobby, then the host presses Start: guessing is open and the clock runs.
+    fn open_with(&mut self, p: VaultParams, code: &[u8]) {
+        self.open_lobby_with(p, code);
+        let host = self.creator.insecure_clone();
+        self.start_as(&host).expect("start_game");
+        assert_eq!(self.vault_state(Ephemeral).status, VaultStatus::Active as u8, "the host started the game");
     }
 
     fn open(&mut self) {
         self.open_with(params(), &CODE);
-        assert_eq!(self.vault_state(Ephemeral).status, VaultStatus::Active as u8, "VRF callback opened the vault");
+    }
+
+    fn start_as(&mut self, who: &Keypair) -> Result<(), String> {
+        let who = who.insecure_clone();
+        let i = ix(self.program, ixs::StartGame {}, acc::HostAction { creator: pk(&who), vault: self.vault });
+        self.send(Ephemeral, &[&who], i)
+    }
+
+    fn abort_as(&mut self, who: &Keypair) -> Result<(), String> {
+        let who = who.insecure_clone();
+        let i = ix(self.program, ixs::AbortVault {}, acc::HostAction { creator: pk(&who), vault: self.vault });
+        self.send(Ephemeral, &[&who], i)
     }
 
     fn advance_slots(&mut self, n: u64) {
@@ -571,8 +597,7 @@ fn a_creator_can_abort_a_vault_that_never_opened_and_get_the_seed_back() {
     w.delegate_vault();
 
     let c = w.creator.insecure_clone();
-    let i = ix(w.program, ixs::AbortVault {}, acc::AbortVault { creator: pk(&c), vault: w.vault });
-    w.send(Ephemeral, &[&c], i).expect("abort");
+    w.abort_as(&c).expect("abort");
     assert_eq!(w.vault_state(Ephemeral).status, VaultStatus::Aborted as u8);
 
     w.end_vault().expect("end");
@@ -680,4 +705,101 @@ fn a_session_key_is_topped_up_at_join() {
     w.open();
     let p = w.join(DEPOSIT);
     assert!(w.balance(pk(&w.players[p].session)) >= SESSION_TOPUP);
+}
+
+// ----------------------------------------------------------------------------- lobby
+
+/// Settles a called-off game and checks the host got the seed back and each player their own credit.
+fn assert_refunded(w: &mut World, deposits: &[u64]) {
+    w.end_vault().expect("end");
+    let creator_before = w.balance(pk(&w.creator));
+    let before: Vec<u64> = w.players.iter().map(|p| w.balance(pk(&p.wallet))).collect();
+    w.settle().expect("settle");
+    let gain = w.balance(pk(&w.creator)) - creator_before;
+    assert!(gain + RENT_SLACK >= SEED && gain <= SEED + RENT_SLACK, "the host gets the seed back, gain={gain}");
+    for (i, dep) in deposits.iter().enumerate() {
+        let back = w.balance(pk(&w.players[i].wallet)) - before[i];
+        assert!(back >= *dep && back <= *dep + RENT_SLACK, "player {i} gets the whole credit back, back={back}");
+    }
+}
+
+#[test]
+fn the_clock_does_not_run_until_the_host_presses_start() {
+    let mut w = World::new();
+    w.open_lobby();
+    assert_eq!(w.vault_state(Ephemeral).expires_at, T0 + LOBBY_TIMEOUT_SECS, "the lobby has its own deadline");
+
+    // Friends gather: joining works, guessing does not, and waiting costs nothing.
+    let a = w.join(DEPOSIT);
+    let b = w.join(DEPOSIT);
+    assert_eq!(w.vault_state(Ephemeral).seat_count, 2);
+    let e = w.guess(a, g(&[0, 1, 2, 3])).unwrap_err();
+    assert!(err_code(&e, HeistError::NotActive), "no guessing in the lobby: {e}");
+    w.warp_seconds(i64::from(DURATION) * 2); // far longer than a whole game
+    w.expire().expect("a no-op");
+    assert_eq!(w.vault_state(Ephemeral).status, VaultStatus::Lobby as u8, "the lobby outlasts the game clock");
+
+    // Only the host (the creator's wallet) can start it.
+    let player_wallet = w.players[b].wallet.insecure_clone();
+    assert!(err_code(&w.start_as(&player_wallet).unwrap_err(), HeistError::NotHost));
+    let session = w.players[b].session.insecure_clone();
+    assert!(err_code(&w.start_as(&session).unwrap_err(), HeistError::NotHost));
+
+    let host = w.creator.insecure_clone();
+    w.start_as(&host).expect("host starts");
+    let v = w.vault_state(Ephemeral);
+    assert_eq!(v.status, VaultStatus::Active as u8);
+    assert_eq!(v.expires_at, T0 + i64::from(DURATION) * 3, "the full game clock starts at Start, not at the VRF");
+    assert!(err_code(&w.start_as(&host).unwrap_err(), HeistError::NotLobby), "no double start");
+
+    // Now it plays like any game, with the whole clock still ahead.
+    w.guess_and_wait(a, g(&[3, 2, 1, 0]));
+    w.warp_seconds(i64::from(DURATION) - 1);
+    w.guess_and_wait(b, g(&CODE));
+    assert_eq!(w.vault_state(Ephemeral).status, VaultStatus::Cracked as u8);
+}
+
+#[test]
+fn the_host_can_call_off_a_lobby_and_everyone_is_refunded() {
+    let mut w = World::new();
+    w.open_lobby();
+    let a = w.join(DEPOSIT);
+    w.join(DEPOSIT * 2);
+
+    let stranger = w.players[a].wallet.insecure_clone();
+    assert!(err_code(&w.abort_as(&stranger).unwrap_err(), HeistError::NotHost), "a player cannot cancel someone else's game");
+    let host = w.creator.insecure_clone();
+    w.abort_as(&host).expect("host cancels");
+    assert_eq!(w.vault_state(Ephemeral).status, VaultStatus::Aborted as u8);
+    assert!(err_code(&w.start_as(&host).unwrap_err(), HeistError::NotLobby), "a cancelled game cannot start");
+    assert!(err_code(&w.guess(a, g(&CODE)).unwrap_err(), HeistError::NotActive));
+    assert_refunded(&mut w, &[DEPOSIT, DEPOSIT * 2]);
+}
+
+#[test]
+fn a_game_cannot_be_called_off_once_it_has_started() {
+    let mut w = World::new();
+    w.open();
+    let host = w.creator.insecure_clone();
+    assert!(err_code(&w.abort_as(&host).unwrap_err(), HeistError::NotSetup), "players have paid in: no cancelling a live game");
+    assert_eq!(w.vault_state(Ephemeral).status, VaultStatus::Active as u8);
+}
+
+#[test]
+fn a_host_who_never_starts_cannot_trap_the_players_money() {
+    let mut w = World::new();
+    w.open_lobby();
+    w.join(DEPOSIT);
+    w.join(DEPOSIT);
+
+    w.warp_seconds(LOBBY_TIMEOUT_SECS - 1);
+    w.expire().expect("a no-op, the lobby is still open");
+    assert_eq!(w.vault_state(Ephemeral).status, VaultStatus::Lobby as u8);
+
+    w.warp_seconds(1);
+    let host = w.creator.insecure_clone();
+    assert!(err_code(&w.start_as(&host).unwrap_err(), HeistError::LobbyOver), "too late to start");
+    w.expire().expect("anyone can call a timed-out lobby off");
+    assert_eq!(w.vault_state(Ephemeral).status, VaultStatus::Aborted as u8);
+    assert_refunded(&mut w, &[DEPOSIT, DEPOSIT]);
 }

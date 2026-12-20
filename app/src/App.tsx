@@ -362,11 +362,14 @@ function VaultView({ wallet, vault }: { wallet: WalletSigner | null; vault: Publ
     if (paidOut && !settleSig) void chain.settlementSignature(vault).then(setSettleSig, () => {});
   }, [paidOut, settleSig, vault]);
 
-  // Anyone seated (or the creator) closes the clock: the program ignores calls that are not due.
+  // Anyone seated (or the creator) closes the clock: the program ignores calls that are not due. The same
+  // call also calls off a lobby the host never started, so nobody's money waits on a vanished host.
   const expired = !!v && v.status === Status.Active && now >= Number(v.expiresAt.toString());
+  const lobbyOver = !!v && v.status === Status.Lobby && now >= Number(v.expiresAt.toString());
   useEffect(() => {
-    if (expired && session && (seat?.registered || isCreator)) void chain.expire(session, vault).catch(() => {});
-  }, [expired, session, seat?.registered, isCreator, vault]);
+    if ((expired || lobbyOver) && session && (seat?.registered || isCreator)) void chain.expire(session, vault).catch(() => {});
+  }, [expired, lobbyOver, session, seat?.registered, isCreator, vault]);
+  const [sureCancel, setSureCancel] = useState(false);
 
   const act = async (label: string, f: () => Promise<unknown>) => {
     setBusy(label);
@@ -426,6 +429,14 @@ function VaultView({ wallet, vault }: { wallet: WalletSigner | null; vault: Publ
       if (!setup) throw new Error("This browser does not hold the setup key for this vault");
       await chain.resumeOpen(setup, vault);
     });
+  // Start and Cancel belong to the host: the creator's wallet signs them (one approval each).
+  const start = () => act("Starting the game…", () => chain.startGame(session!, vault, wallet!));
+  const callOff = () =>
+    act("Calling the game off…", async () => {
+      await chain.abortGame(session!, vault, wallet!);
+      setSureCancel(false);
+    });
+  const mins = Math.max(1, Math.round(v.durationSecs / 60));
 
   // What replaces the Guess button while you cannot guess yet. The board itself stays fully visible.
   let gate: ReactNode = undefined;
@@ -437,7 +448,18 @@ function VaultView({ wallet, vault }: { wallet: WalletSigner | null; vault: Publ
         {isCreator && !v.vrfRequested && <button onClick={resume} disabled={!!busy}>{busy ?? "Resume setup"}</button>}
       </div>
     );
-  } else if (v.status === Status.Active && !mine) {
+  } else if (v.status === Status.Lobby && mine) {
+    gate = (
+      <div className="gate">
+        <b>You are in. Waiting for the host to start.</b>
+        <span className="muted">
+          {isCreator
+            ? "Press Start above once your friends have joined."
+            : `The ${mins}-minute clock has not started and nothing is charged while you wait. You will be able to guess the moment the host starts.`}
+        </span>
+      </div>
+    );
+  } else if ((v.status === Status.Active || v.status === Status.Lobby) && !mine) {
     gate = !wallet ? (
       <div className="gate">
         <b>Connect a wallet to play for the pot</b>
@@ -448,7 +470,10 @@ function VaultView({ wallet, vault }: { wallet: WalletSigner | null; vault: Publ
     ) : (
       <div className="gate">
         <b>Buy a pack of guesses to join</b>
-        <span className="muted">Each guess costs a bit more than the last. Pick enough now, as it cannot be topped up. Whatever you do not spend comes back when the game ends.</span>
+        <span className="muted">
+          {v.status === Status.Lobby && `The ${mins}-minute clock starts when the host presses Start, so you have time to get in. `}
+          Each guess costs a bit more than the last. Pick enough now, as it cannot be topped up. Whatever you do not spend comes back when the game ends{v.status === Status.Lobby ? ", and all of it comes back if the game is called off" : ""}.
+        </span>
         <div className="chips">
           {presets.map((p) => (
             <button key={p.n} className={`chipbtn${dep === String(p.sol) ? " on" : ""}`} onClick={() => setDeposit(String(p.sol))}>
@@ -481,6 +506,9 @@ function VaultView({ wallet, vault }: { wallet: WalletSigner | null; vault: Publ
     <div className={`endcard${iWon ? " won" : ""}`}>
       {iWon && <Confetti />}
       <p className="kicker">{v.status === Status.Cracked ? "Cracked" : v.status === Status.Expired ? "Time is up" : "Game called off"}</p>
+      {v.status === Status.Aborted && v.guesses === 0 && (
+        <p className="muted">The game was called off before it started, by the host or because the lobby timed out. Nobody was charged for guesses: every player's credit and the host's prize go back to them when you press Collect.</p>
+      )}
       <h2>{iWon ? "You cracked it!" : v.status === Status.Cracked ? `${short(v.winner)} cracked it` : v.status === Status.Expired ? "Nobody cracked it" : "Nothing was played"}</h2>
       {v.status !== Status.Aborted && onEr && (
         <p className="muted">The code is still behind the curtain. It is revealed when the game is paid out{mine || isCreator ? ": press the button." : ", which any player or the host can do."}</p>
@@ -513,20 +541,67 @@ function VaultView({ wallet, vault }: { wallet: WalletSigner | null; vault: Publ
   return (
     <div className="vault">
       <header className="scoreboard">
-        <span className={`badge s${v.status}`}>{expired ? "Time up" : STATUS_NAMES[v.status]}</span>
+        <span className={`badge s${v.status}`}>{expired ? "Time up" : lobbyOver ? "Closing" : STATUS_NAMES[v.status]}</span>
         <div className="sb-pot">
           <small>Prize pot</small>
           <b key={pot} className="flash">{pot}<i> SOL</i></b>
         </div>
         <div className="sb-stats">
-          <div className={urgent ? "urgent" : ""}><b>{v.status === Status.Active ? fmtTime(left) : "—"}</b><span>left</span></div>
+          <div className={urgent ? "urgent" : ""}>
+            {v.status === Status.Lobby ? (
+              <><b>{fmtTime(v.durationSecs)}</b><span>once started</span></>
+            ) : (
+              <><b>{v.status === Status.Active ? fmtTime(left) : "—"}</b><span>left</span></>
+            )}
+          </div>
           <div><b>{v.guesses}</b><span>guesses</span></div>
           <div title={v.guesses > 0 ? `Closest: ${short(v.bestBy)}` : ""}><b>{v.bestBlack}/{v.codeLen}</b><span>best match</span></div>
           <div><b>{v.seatCount}/{MAX_SEATS}</b><span>players</span></div>
         </div>
         <CopyButton text={() => location.href} label="Invite a friend" className="alt" />
       </header>
-      {v.status === Status.Active && <EnclaveBadge className="block" />}
+      {(v.status === Status.Active || v.status === Status.Lobby) && <EnclaveBadge className="block" />}
+
+      {v.status === Status.Lobby && (
+        <section className="lobby" aria-live="polite">
+          <div className="lobby-head">
+            <b>Lobby</b>
+            <span>{v.seatCount} of {MAX_SEATS} players in</span>
+          </div>
+          {isCreator ? (
+            <>
+              <p>
+                Send the invite link and let your friends join. The {mins}-minute clock does <b>not</b> run yet: it starts the moment you press Start.
+              </p>
+              {wallet && (
+                <div className="lobby-actions">
+                  <button className="go" onClick={start} disabled={!!busy || lobbyOver}>{busy ?? `Start the ${mins}-minute game`}</button>
+                  {sureCancel ? (
+                    <>
+                      <button className="alt" onClick={callOff} disabled={!!busy}>Yes, call it off</button>
+                      <button className="ghost" onClick={() => setSureCancel(false)} disabled={!!busy}>Keep waiting</button>
+                    </>
+                  ) : (
+                    <button className="alt" onClick={() => setSureCancel(true)} disabled={!!busy}>Call it off</button>
+                  )}
+                </div>
+              )}
+              <p className="muted tiny">
+                {lobbyOver
+                  ? "The lobby timed out, so the game is being called off."
+                  : `Calling it off, or leaving it unstarted for ${fmtTime(left)} more, refunds every player and returns your prize. Nobody is charged while the lobby is open.`}
+              </p>
+            </>
+          ) : (
+            <p>
+              Waiting for the host to press Start. The {mins}-minute clock has not started, so there is no rush, and nothing is charged while you wait.
+              {lobbyOver
+                ? " The host did not start in time, so the game is being called off and credit goes back to every player."
+                : ` If the host does not start within ${fmtTime(left)}, the game is called off and every player gets their credit back.`}
+            </p>
+          )}
+        </section>
+      )}
 
       <Board
         v={v}

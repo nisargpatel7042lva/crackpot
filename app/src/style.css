@@ -249,6 +249,16 @@ details.meta .muted { font-size: 14px; }
 .badge { padding: 3px 12px; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; background: var(--paper); border: 2px solid var(--ink); border-radius: 999px; }
 .badge.s1 { background: #b9f0cf; }
 .badge.s3 { background: #ffd0c8; }
+.badge.s4 { background: #e3e0d8; }
+.badge.s5 { background: #ffe58a; }
+.lobby { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; background: #fff7d1; border: 3px solid var(--ink); border-radius: var(--radius); box-shadow: var(--shadow); }
+.lobby p { margin: 0; font-size: 15px; line-height: 1.45; }
+.lobby-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.lobby-head b { font-family: var(--display); font-size: 22px; }
+.lobby-head span { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; }
+.lobby-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.lobby-actions button.go { flex: 1 1 220px; }
+.lobby .tiny { font-size: 12.5px; }
 .sb-pot { display: flex; flex-direction: column; line-height: 1; }
 .sb-pot small { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
 .sb-pot b { font-family: var(--display); font-weight: 800; font-size: clamp(34px, 7vw, 46px); letter-spacing: -0.03em; }

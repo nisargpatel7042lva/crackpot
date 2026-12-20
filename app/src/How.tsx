@@ -70,6 +70,7 @@ export function HowToPlay() {
           <div><b>You join</b><span>Buy a pack of guesses. Each guess costs a bit more than your last, and whatever you do not spend is refunded.</span></div>
           <div><b>Someone cracks it</b><span>The cracker wins the prize plus every guess fee, minus a small host cut.</span></div>
           <div><b>Time runs out</b><span>The player with the most drinks in the right spot gets a share of the fees. The host keeps the rest.</span></div>
+          <div><b>It never starts</b><span>Every game opens in a lobby and the clock only runs once the host presses Start, so friends can join first. If the host calls it off, or never starts it within an hour, everyone's credit and the host's prize are refunded. Nobody pays for guesses before the start.</span></div>
         </div>
       </section>
 

@@ -26,7 +26,7 @@ Program ID (localnet and devnet): `CHsJB2rZ9jg6cRxvgNusj4oRJVW2FDNJtEjfmDEf6i8`.
 | Path | What |
 | --- | --- |
 | `programs/vault_heist` | Anchor program (`lib.rs`), pure `scoring.rs` and `payout.rs` |
-| `tests-magicsvm` | 16 in-process base + ER integration tests (MagicSVM 0.3.0) |
+| `tests-magicsvm` | 20 in-process base + ER integration tests (MagicSVM 0.3.0) |
 | `app` | Vite + React + TypeScript client (`chain.ts` is the whole chain layer) |
 | `scripts` | WSL helpers: `unit.sh`, `build.sh`, `test.sh`, `sync-idl.sh`, `deploy-devnet.sh`, `smoke.sh` |
 
@@ -44,12 +44,21 @@ Lamports stay in seat accounts. Guess fees are virtual counters (`Seat.spent`, `
 
 1. `create_vault` + `delegate_vault` (base, one wallet approval).
 2. `init_vault_permission`, `init_secret_permission` (rollup). `request_secret` refuses to run until the secret is locked.
-3. VRF callback writes the code, vault goes Active.
-4. `join_vault` + `delegate_seat` (base), then `init_seat_permission` + `register_seat` (rollup). Max 8 seats.
-5. `submit_guess`: pay the fee (`guess_fee + fee_step * guesses_made`), 36-slot cooldown.
-6. Cracked, expired (`expire_vault`, signer-less), or aborted. `end_vault` commits and undelegates, `settle_vault` pays out on base.
+3. VRF callback writes the code and the vault opens in the **Lobby**. The secret exists but the clock does not run.
+4. `join_vault` + `delegate_seat` (base), then `init_seat_permission` + `register_seat` (rollup). Max 8 seats. Friends can join as long as the lobby is open, and nobody is charged for waiting.
+5. The host calls `start_game` (their wallet signs): the vault goes Active and the clock runs for `duration_secs` from that moment.
+6. `submit_guess`: pay the fee (`guess_fee + fee_step * guesses_made`), 36-slot cooldown.
+7. Cracked, expired (`expire_vault`, signer-less), or aborted. `end_vault` commits and undelegates, `settle_vault` pays out on base.
 
-Payouts: cracked = cracker gets seed + fees minus the host's cut of fees. Expired = closest guesser gets `consolation_bps` of fees, host gets the rest including the seed. Aborted = seed back to the host.
+Fallbacks, so a game can never trap anyone's money:
+
+- The host can call the game off any time before it starts (`abort_vault`, host only).
+- A lobby the host never starts times out after 1 hour (`LOBBY_TIMEOUT_SECS`): `expire_vault`, which needs no signer, calls it off. A late `start_game` is refused (`LobbyOver`).
+- A vault whose VRF never answers is aborted the same way after 3 minutes.
+- Once a game is Active it cannot be cancelled, because players have paid in.
+- A called-off game ends like any other: `settle_vault` returns the seed to the host and every seat's full credit to its wallet.
+
+Payouts: cracked = cracker gets seed + fees minus the host's cut of fees. Expired = closest guesser gets `consolation_bps` of fees, host gets the rest including the seed. Aborted = seed back to the host, every player's credit back to them.
 
 ## Secret codes never repeat a drink
 
@@ -64,7 +73,7 @@ scripts/test.sh    # MagicSVM integration tests
 scripts/sync-idl.sh && scripts/app-check.sh   # copy IDL, install, typecheck the client
 ```
 
-Status: 18 unit tests and 16 MagicSVM tests pass. **Deployed on devnet** (SBPF v3) and verified end to end with `scripts/smoke.sh`: create, VRF opens the vault in about 1 s, join, private guesses, secret and seat unreadable to a stranger, expire, `end_vault`, `settle_vault`. A cracked, paid-out game is visible on the live site; each payout links to its Solana Explorer transaction.
+Status: 18 unit tests and 20 MagicSVM tests pass. **Deployed on devnet** (SBPF v3) and verified end to end with `scripts/smoke.sh`: create, VRF opens the lobby in about 1 s, join, guesses refused until the host starts, `start_game`, private guesses, secret and seat unreadable to a stranger, expire, `end_vault`, `settle_vault`. `SMOKE_CANCEL=1 scripts/smoke.sh` checks the call-off path. After an upgrade the TEE rollup can take a couple of minutes to load the new binary. A cracked, paid-out game is visible on the live site; each payout links to its Solana Explorer transaction.
 
 Redeploy or upgrade with `scripts/deploy-devnet.sh` (`check` prints balance and program state only).
 

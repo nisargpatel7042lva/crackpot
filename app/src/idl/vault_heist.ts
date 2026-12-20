@@ -15,8 +15,9 @@ export type VaultHeist = {
     {
       "name": "abortVault",
       "docs": [
-        "ER. Calls off a vault that has not opened. The creator any time; anyone once the VRF has",
-        "been silent for SETUP_TIMEOUT_SECS (see `expire_vault`)."
+        "ER. Calls off a game that has not started: while the vault is opening (Setup) or waiting in",
+        "the lobby. The host any time; anyone once the VRF has been silent or",
+        "the lobby has timed out (see `expire_vault`). Every seat and the seed are refunded at settlement."
       ],
       "discriminator": [
         13,
@@ -46,7 +47,8 @@ export type VaultHeist = {
     {
       "name": "callbackSecret",
       "docs": [
-        "VRF callback. Writes the code into the private Secret and starts the clock."
+        "VRF callback. Writes the code into the private Secret and opens the LOBBY. The clock does not",
+        "run yet: friends join, then the host calls `start_game`."
       ],
       "discriminator": [
         145,
@@ -845,9 +847,10 @@ export type VaultHeist = {
     {
       "name": "expireVault",
       "docs": [
-        "ER. Closes a vault whose time is up (Active past `expires_at`) or whose VRF never answered",
-        "(Setup, SETUP_TIMEOUT_SECS after the request). Needs no signer, so the rollup's scheduler",
-        "can call it. Calling it when nothing is due is a harmless no-op."
+        "ER. Closes a vault whose time is up (Active past `expires_at`), whose VRF never answered",
+        "(Setup, SETUP_TIMEOUT_SECS after the request), or whose host never pressed Start (Lobby past",
+        "its deadline: the game is called off and everyone is refunded). Needs no signer, so the",
+        "rollup's scheduler can call it. Calling it when nothing is due is a harmless no-op."
       ],
       "discriminator": [
         234,
@@ -1643,6 +1646,37 @@ export type VaultHeist = {
       "args": []
     },
     {
+      "name": "startGame",
+      "docs": [
+        "ER. The host (the creator's wallet) starts the game: guessing opens and the clock runs for",
+        "`duration_secs` from now. Only possible while the lobby is still open."
+      ],
+      "discriminator": [
+        249,
+        47,
+        252,
+        172,
+        184,
+        162,
+        245,
+        14
+      ],
+      "accounts": [
+        {
+          "name": "creator",
+          "signer": true,
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "submitGuess",
       "docs": [
         "ER. One paid guess. Pays `fee_for(guesses so far)` from the seat's credit, scores the guess",
@@ -1869,6 +1903,21 @@ export type VaultHeist = {
       "code": 6023,
       "name": "alreadyScheduled",
       "msg": "Expiry crank already scheduled"
+    },
+    {
+      "code": 6024,
+      "name": "notLobby",
+      "msg": "The game is not waiting in the lobby"
+    },
+    {
+      "code": 6025,
+      "name": "lobbyOver",
+      "msg": "The lobby timed out before the host started the game"
+    },
+    {
+      "code": 6026,
+      "name": "notHost",
+      "msg": "Only the host can start or call off this game"
     }
   ],
   "types": [
@@ -2077,7 +2126,8 @@ export type VaultHeist = {
           {
             "name": "expiresAt",
             "docs": [
-              "Set when the secret lands; guessing closes at this time."
+              "While Active: when guessing closes (set by `start_game`). While in the Lobby: the deadline",
+              "after which anyone may call the game off."
             ],
             "type": "i64"
           },

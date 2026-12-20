@@ -11,11 +11,13 @@
 //! Lifecycle:
 //!   base:  create_vault -> delegate_vault (vault + secret)
 //!   ER:    init_vault_permission, init_secret_permission, request_secret  ->  VRF callback
-//!          (status Setup -> Active, clock starts)
+//!          (status Setup -> Lobby: the code exists, the clock does NOT run)
 //!   base:  join_vault + delegate_seat (any time, from any wallet, up to MAX_SEATS)
-//!   ER:    init_seat_permission, register_seat, then submit_guess (gasless, ~10ms) until
-//!          the code is matched (Cracked), the clock runs out (Expired; `expire_vault` or the
-//!          crank from `schedule_expiry`), or the creator aborts before it opens (Aborted)
+//!   ER:    init_seat_permission, register_seat; friends gather in the lobby
+//!   ER:    start_game (host) -> Active, the clock starts; or abort_vault (host, any time before)
+//!          / expire_vault (anyone, after LOBBY_TIMEOUT_SECS) -> Aborted, everyone refunded
+//!   ER:    submit_guess (gasless, ~10ms) until the code is matched (Cracked), the clock runs out
+//!          (Expired; `expire_vault` or the crank from `schedule_expiry`)
 //!   ER:    end_vault -> commit + undelegate vault, secret and every registered seat
 //!   base:  settle_vault -> pays the cracker / creator / closest player and refunds unspent credit
 //!
@@ -349,23 +351,40 @@ pub mod vault_heist {
         Ok(())
     }
 
-    /// VRF callback. Writes the code into the private Secret and starts the clock.
+    /// VRF callback. Writes the code into the private Secret and opens the LOBBY. The clock does not
+    /// run yet: friends join, then the host calls `start_game`.
     pub fn callback_secret(ctx: Context<CallbackSecret>, randomness: [u8; 32]) -> Result<()> {
         let vault = &mut ctx.accounts.vault;
         let secret = &mut ctx.accounts.secret;
         require!(vault.status == VaultStatus::Setup as u8 && !secret.ready, HeistError::NotSetup);
         secret.code = scoring::code_from_randomness(&randomness, vault.code_len as usize, vault.symbols);
         secret.ready = true;
-        vault.status = VaultStatus::Active as u8;
-        vault.expires_at = Clock::get()?.unix_timestamp.saturating_add(vault.duration_secs as i64);
+        vault.status = VaultStatus::Lobby as u8;
+        vault.expires_at = Clock::get()?.unix_timestamp.saturating_add(LOBBY_TIMEOUT_SECS);
         Ok(())
     }
 
-    /// ER. Calls off a vault that has not opened. The creator any time; anyone once the VRF has
-    /// been silent for SETUP_TIMEOUT_SECS (see `expire_vault`).
-    pub fn abort_vault(ctx: Context<AbortVault>) -> Result<()> {
+    /// ER. The host (the creator's wallet) starts the game: guessing opens and the clock runs for
+    /// `duration_secs` from now. Only possible while the lobby is still open.
+    pub fn start_game(ctx: Context<HostAction>) -> Result<()> {
         let vault = &mut ctx.accounts.vault;
-        require!(vault.status == VaultStatus::Setup as u8, HeistError::NotSetup);
+        require!(vault.status == VaultStatus::Lobby as u8, HeistError::NotLobby);
+        let now = Clock::get()?.unix_timestamp;
+        require!(now < vault.expires_at, HeistError::LobbyOver);
+        vault.status = VaultStatus::Active as u8;
+        vault.expires_at = now.saturating_add(vault.duration_secs as i64);
+        Ok(())
+    }
+
+    /// ER. Calls off a game that has not started: while the vault is opening (Setup) or waiting in
+    /// the lobby. The host any time; anyone once the VRF has been silent or
+    /// the lobby has timed out (see `expire_vault`). Every seat and the seed are refunded at settlement.
+    pub fn abort_vault(ctx: Context<HostAction>) -> Result<()> {
+        let vault = &mut ctx.accounts.vault;
+        require!(
+            matches!(vault.status(), Some(VaultStatus::Setup) | Some(VaultStatus::Lobby)),
+            HeistError::NotSetup
+        );
         vault.status = VaultStatus::Aborted as u8;
         Ok(())
     }
@@ -400,7 +419,7 @@ pub mod vault_heist {
         let vault = &mut ctx.accounts.vault;
         let seat = &mut ctx.accounts.seat;
         let status = vault.status().ok_or(HeistError::BadStatus)?;
-        require!(matches!(status, VaultStatus::Setup | VaultStatus::Active), HeistError::NotActive);
+        require!(matches!(status, VaultStatus::Setup | VaultStatus::Lobby | VaultStatus::Active), HeistError::NotActive);
         if status == VaultStatus::Active {
             require!(Clock::get()?.unix_timestamp < vault.expires_at, HeistError::TimeUp);
         }
@@ -459,14 +478,16 @@ pub mod vault_heist {
         Ok(())
     }
 
-    /// ER. Closes a vault whose time is up (Active past `expires_at`) or whose VRF never answered
-    /// (Setup, SETUP_TIMEOUT_SECS after the request). Needs no signer, so the rollup's scheduler
-    /// can call it. Calling it when nothing is due is a harmless no-op.
+    /// ER. Closes a vault whose time is up (Active past `expires_at`), whose VRF never answered
+    /// (Setup, SETUP_TIMEOUT_SECS after the request), or whose host never pressed Start (Lobby past
+    /// its deadline: the game is called off and everyone is refunded). Needs no signer, so the
+    /// rollup's scheduler can call it. Calling it when nothing is due is a harmless no-op.
     pub fn expire_vault(ctx: Context<ExpireVault>) -> Result<()> {
         let vault = &mut ctx.accounts.vault;
         let now = Clock::get()?.unix_timestamp;
         match vault.status() {
             Some(VaultStatus::Active) if now >= vault.expires_at => vault.status = VaultStatus::Expired as u8,
+            Some(VaultStatus::Lobby) if now >= vault.expires_at => vault.status = VaultStatus::Aborted as u8,
             Some(VaultStatus::Setup)
                 if vault.vrf_requested && now >= vault.vrf_requested_at.saturating_add(SETUP_TIMEOUT_SECS) =>
             {
@@ -743,10 +764,11 @@ pub struct CallbackSecret<'info> {
     pub secret: Account<'info, Secret>,
 }
 
+/// Start or call off a game: only the creator's wallet (the host) may.
 #[derive(Accounts)]
-pub struct AbortVault<'info> {
+pub struct HostAction<'info> {
     pub creator: Signer<'info>,
-    #[account(mut, has_one = creator)]
+    #[account(mut, has_one = creator @ HeistError::NotHost)]
     pub vault: Account<'info, Vault>,
 }
 
@@ -888,4 +910,10 @@ pub enum HeistError {
     AlreadyRequested,
     #[msg("Expiry crank already scheduled")]
     AlreadyScheduled,
+    #[msg("The game is not waiting in the lobby")]
+    NotLobby,
+    #[msg("The lobby timed out before the host started the game")]
+    LobbyOver,
+    #[msg("Only the host can start or call off this game")]
+    NotHost,
 }

@@ -99,6 +99,7 @@ export function Home({ wallet, open }: { wallet: WalletSigner | null; open: (vau
         <section className="card">
           <h2>Host a game</h2>
           <p className="muted">You put up the prize. Players pay to guess and every guess grows the pot. You never see the code either.</p>
+          <p className="muted">Your game opens in a lobby. The clock only starts when you press Start, so your friends can join first. If you change your mind you can call it off and everyone is refunded.</p>
           <div className="form">
             <label>Prize you put up (SOL)<input value={f.seed} inputMode="decimal" onChange={set("seed")} /></label>
             <label>First guess costs (SOL)<input value={f.fee} inputMode="decimal" onChange={set("fee")} /></label>
